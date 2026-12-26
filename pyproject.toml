@@ -39,6 +39,20 @@ dev = [
     "types-tqdm>=4.70.0.20260805",
 ]
 
+# PyTorch's CUDA 12.6 build. The default build on PyPI has no code for GTX 9xx and
+# 10xx cards and fails on them with "no kernel image is available". This one covers
+# those up to RTX 40xx, and runs without a GPU. It does not cover RTX 50xx: see
+# "Graphics cards" in README.md. Other platforms use PyPI.
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cu126", marker = "(sys_platform == 'linux' and platform_machine == 'x86_64') or sys_platform == 'win32'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
 [tool.mypy]
 disallow_untyped_defs = true
 show_error_codes = true

@@ -8,12 +8,13 @@ rolling means over epoch buckets rather than point readings. See docs/metrics.md
 
 from __future__ import annotations
 
+import os
 import statistics
 import sys
 
 from wandb.apis.public import Api
 
-ENTITY = "wargame_rl"
+ENTITY = os.environ.get("WANDB_ENTITY") or "wargame_rl"
 PROJECT = "wargame_rl"
 
 TRACKED = [

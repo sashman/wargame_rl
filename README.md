@@ -140,37 +140,65 @@ Full detail: [reports/](reports/README.md), most recently
 ### Infrastructure
 
 - 🛫 Pre-commit hooks
-- 🐳 Docker support with multi-stage builds and slim images
 - 🔄 GitHub Actions CI/CD pipeline
 
 
-## Usage
+## Setup
 
-The template is based on [UV](https://docs.astral.sh/) as package manager and [Just](https://github.com/casey/just) as command runner. You need to have both installed in your system to use this template.
+You need Linux, macOS or Windows with WSL, `git`, and
+[uv](https://docs.astral.sh/uv/getting-started/installation/). uv installs Python
+itself. Checked on Linux only.
 
-To get started, install `just`, you can run `brew install just`, then just run
 ```bash
+uv tool install rust-just      # the `just` command runner
+git clone https://github.com/sashman/wargame_rl.git
+cd wargame_rl
 just setup
 ```
 
-Here are other useful `just` command setup for this repository...
-```bash
-just dev-sync
-```
+`just setup` installs the exact versions in `uv.lock` and the commit hooks. Allow
+about 8 GB of disk, most of it PyTorch. After pulling changes, run `just dev-sync`.
 
-to create a virtual environment and install all the dependencies, including the development ones. If instead you want to build a "production-like" environment, you can run
+Check it in three steps. None needs an account, and only training uses a GPU:
 
 ```bash
-just prod-sync
+# 1. Scripted players only: prints a table of scores
+just measure-baselines configs/golden/25v25_maps_two_mode.yaml 2
+# 2. A tiny training run, which writes to checkpoints/
+uv run train.py --no-wandb --max-epochs 2 --env-config-path configs/dev/tiny.yaml
+# 3. The tests, on the CPU
+CUDA_VISIBLE_DEVICES= just test
 ```
 
-In both cases, all extra dependencies will be installed (notice that the current pyproject.toml file has no extra dependencies).
+### Graphics cards
 
-You also need to install the pre-commit hooks with:
+| Card | What to do |
+|---|---|
+| None | Nothing. Simulation and tests are fine; real training is slow |
+| NVIDIA GTX 9xx to RTX 40xx | Nothing beyond the NVIDIA driver |
+| NVIDIA RTX 50xx | Swap PyTorch, as below |
+
+The locked PyTorch is the CUDA 12.6 build, which has no code for RTX 50xx cards. On
+one of those, after `just setup` and after every `just dev-sync`:
 
 ```bash
-just install-hooks
+uv pip install torch==2.8.0+cu128 --torch-backend=cu128
+export UV_NO_SYNC=1            # or `uv run` puts the locked build back
 ```
+
+`no kernel image is available for execution on the device` means that the PyTorch
+build does not cover the card.
+
+### Tracking runs
+
+`just train` sends its results to [Weights & Biases](https://wandb.ai), to the
+`wargame_rl` team, and stops if you are not logged in. Choose one:
+
+- **No account:** add `--no-wandb` to `uv run train.py`, or set `WANDB_MODE=offline`
+  for any recipe, which keeps the results in `wandb/`.
+- **Your own account:** `uv run wandb login`, and set `WANDB_ENTITY` to your user or
+  team name.
+- **A member of the team:** `uv run wandb login`.
 
 ### Formatting, Linting and Testing
 
@@ -247,11 +275,8 @@ just test-env
 
 ### Docker
 
-The template includes a multi stage Dockerfile, which produces an image with the code and the dependencies installed. You can build the image with:
-
-```bash
-just dockerize
-```
+⚠ The `Dockerfile` is left over from the project template and does not build: it
+copies a folder that does not exist. Use the setup above.
 
 ### Github Actions
 

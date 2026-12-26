@@ -1,3 +1,4 @@
+import os
 from contextlib import contextmanager
 from datetime import datetime
 from types import SimpleNamespace
@@ -10,7 +11,8 @@ from pytorch_lightning.loggers import CSVLogger, WandbLogger
 
 PROJECT_NAME = "wargame_rl"
 DEFAULT_NAME = "policy-ppo-env-v2"
-ENTITY = "wargame_rl"
+# The team that owns the project. Anyone outside it sets their own account.
+ENTITY = os.environ.get("WANDB_ENTITY") or "wargame_rl"
 
 
 def make_run_name(name: str | None, run_suffix: str | None = None) -> str:
