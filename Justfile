@@ -421,7 +421,9 @@ measure-maps policy env_config n_episodes='100' maps_dir='' decode_topk='1' deco
 # originally traced by hand from this same source and the tracing lost detail;
 # this reads the geometry instead. Overwrites configs/evaluation/maps/ and syncs
 # the held-out copies, so re-measure baselines after running it.
-# Use it like: just fetch-maps
+# The terrain at the source has changed since: writing to configs/evaluation/maps
+# moves pieces on 36 of its 45 tables. The current terrain is in maps_walled.
+# Use it like: just fetch-maps '' configs/evaluation/maps_walled
 fetch-maps owner='' maps_dir='':
 	@uv run python -m scripts.fetch_map_layouts "{{owner}}" "{{maps_dir}}"
 

@@ -247,6 +247,16 @@ class WargameEnvConfig(BaseModel):
         "attention. The shipped maps carry 15 or 16 pieces, which "
         "`observations_to_tensor_batch` cannot stack. None = no padding.",
     )
+    wall_budget: int | None = Field(
+        default=None,
+        ge=1,
+        description="Show the agent each terrain piece's walls: room for this "
+        "many per piece, and whether the piece is dense. The walls ride in the "
+        "piece's own token, so the sequence is no longer. A piece with more "
+        "walls is an error. The maps in `maps_walled` need 4. Setting it widens "
+        "the terrain token, so checkpoints trained without it fail to load. "
+        "None = walls are not observed.",
+    )
     render_mode: str | None = Field(
         default=None, description="Rendering mode for the environment"
     )
@@ -1032,6 +1042,13 @@ class WargameEnvConfig(BaseModel):
                 raise ValueError(
                     f"terrain_budget ({self.terrain_budget}) is below the "
                     f"scenario's {n_pieces} terrain pieces"
+                )
+        if self.wall_budget is not None:
+            most = max((len(p.walls) for p in self.terrain or ()), default=0)
+            if most > self.wall_budget:
+                raise ValueError(
+                    f"wall_budget ({self.wall_budget}) is below the {most} walls "
+                    "of one terrain piece"
                 )
         return self
 

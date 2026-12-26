@@ -104,7 +104,7 @@ wargame_rl/
 | Ship (branch → commit → push → PR) | `just ship <branch> "<message>" [<issue>]` — an issue number appends `Closes #N` |
 | Simulate latest | `just simulate-latest` |
 | Simulate / record a checkpoint | `just simulate <ckpt> <config.yaml> [overlays]` · `just record-sim <ckpt> <config.yaml>` |
-| Regenerate the eval tables from the layout API | `just fetch-maps [owner] [maps_dir]` |
+| Regenerate the eval tables from the layout API (`maps_dir` `configs/evaluation/maps_walled` for the set with current terrain) | `just fetch-maps [owner] [maps_dir]` |
 | Record the README's GIFs (exact colours, median of N) | `just record-gifs <policy\|ckpt> <config> [tables]` |
 | Test env (random) | `just test-env` |
 | Watch a scripted policy play (no checkpoint) | `just play [config.yaml] [policy] [theme] [overlays]` |

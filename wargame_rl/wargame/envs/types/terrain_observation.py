@@ -10,6 +10,20 @@ import numpy as np
 # tensor pipeline (model) need it and envs must not depend on model.
 TERRAIN_VERTEX_BUDGET = 8
 
+# With `wall_budget` set, a token *starts* with whether the piece is dense and
+# then this many numbers per wall: its middle, half its width and half its depth
+# as arrows across the board, and its height. The vertex count stays last, since
+# the network reads it to find the padding rows.
+WALL_FEATURES = 7
+# A wall this tall reads as 1.
+WALL_HEIGHT_SCALE = 5.0
+
+
+def terrain_token_size(wall_budget: int | None) -> int:
+    """How wide a terrain token is."""
+    walls = 0 if wall_budget is None else 1 + WALL_FEATURES * wall_budget
+    return walls + 2 * TERRAIN_VERTEX_BUDGET + 1
+
 
 @dataclass
 class WargameTerrainObservation:
@@ -29,7 +43,9 @@ class WargameTerrainObservation:
     on the same scale as the coordinates.
     """
 
-    outline: np.ndarray  # [x0, y0, x1, y1, ..., vertex_count] all in [-1, 1]
+    # [x0, y0, x1, y1, ..., vertex_count] all in [-1, 1], after the piece's
+    # walls when the scenario sets `wall_budget`.
+    outline: np.ndarray
 
     @property
     def size(self) -> int:

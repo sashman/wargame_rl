@@ -21,6 +21,7 @@ import json
 import math
 import sys
 import urllib.request
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -114,7 +115,27 @@ TIE_AREA_FRACTION = 0.01
 _CONTACT_EPS_IN = 0.15
 _CONTACT_STEP_IN = 0.08
 
+# How tall each kind of kit part stands, by the API's name for it. The API says
+# where a wall is but not how high, so these are typical heights of the physical
+# parts: a trooper (1.85in) sees over the low ones and never over the tall ones.
+# Ruin walls are ragged, from 1.8 to 4.5; one height stands for the whole wall.
+PART_HEIGHT_IN = {
+    "AB": 3.5,
+    "CD": 3.5,
+    "EF": 3.5,
+    "GH": 3.5,
+    "Tower": 3.3,
+    "Pipes": 2.85,
+    "Generator": 2.85,
+    "Corner": 1.6,
+    "Small L": 1.6,
+    "Small L flip": 1.5,
+    "Short Barrier": 1.6,
+    "Long Barrier": 1.0,
+}
+
 Point = tuple[float, float]
+Box = tuple[float, float, float, float]
 
 
 def fetch_bundle(owner: str) -> dict[str, Any]:
@@ -135,26 +156,120 @@ def fetch_bundle(owner: str) -> dict[str, Any]:
 def piece_outline(piece: dict[str, Any]) -> list[Point]:
     """One terrain piece's silhouette, in board coordinates.
 
-    Outline points are piece-local and **centred** on the footprint origin, so
-    the piece frame is rotated about its own middle and then translated. That
-    convention is not documented; it was established by measurement, and the
-    test is decisive -- centred puts all 720 pieces on the board with zero
-    overhang, while treating the points as corner-relative throws 70 of them off
-    the edge by up to 3.75 inches.
+    Outline points are relative to the footprint's `origin`, and the piece turns
+    about that point. The points are taken as given, so it does not matter where
+    in the piece the origin is: the API used to put it in the middle and now
+    puts it on a corner.
+    """
+    points = (piece.get("outline") or {}).get("points") or []
+    return [_on_board(piece["footprint"], (p["x"], p["y"])) for p in points]
+
+
+def _turned(point: Point, degrees: float) -> Point:
+    angle = math.radians(degrees)
+    cos_a, sin_a = math.cos(angle), math.sin(angle)
+    return point[0] * cos_a - point[1] * sin_a, point[0] * sin_a + point[1] * cos_a
+
+
+def _on_board(footprint: dict[str, Any], point: Point) -> Point:
+    """A point given in a piece's own frame, in board coordinates."""
+    x, y = _turned(point, footprint.get("rotationDeg") or 0.0)
+    return (
+        footprint["origin"]["x"] + x + ORIGIN_SHIFT[0],
+        footprint["origin"]["y"] + y + ORIGIN_SHIFT[1],
+    )
+
+
+def _wall_boxes(points: list[Point], bounds: Point, thickness: float) -> list[Box]:
+    """The solid boxes ``(x0, y0, x1, y1)`` one wall line stands for.
+
+    A line that closes on itself is a solid object -- a generator, a tower --
+    so it is filled, one box per band between corners. An open line is a wall
+    standing just inside the part's bounds, whose edges it follows.
+    """
+    if points[0] == points[-1]:
+        ring = Polygon.from_points(points[:-1])
+        levels = sorted({y for _, y in points})
+        boxes = []
+        for low, high in zip(levels, levels[1:]):
+            middle = (low + high) / 2
+            sides = [
+                a[0]
+                for a, b in zip(points, points[1:])
+                if min(a[1], b[1]) < middle < max(a[1], b[1])
+            ]
+            if len(sides) != 2:
+                raise ValueError(f"cannot fill a part shaped like {points}")
+            boxes.append((min(sides), low, max(sides), high))
+        filled = sum((x1 - x0) * (y1 - y0) for x0, y0, x1, y1 in boxes)
+        if not math.isclose(filled, ring.area, rel_tol=1e-6):
+            raise ValueError(f"a part shaped like {points} has slanted sides")
+        return boxes
+
+    strips: list[Box] = []
+    for (ax, ay), (bx, by) in zip(points, points[1:]):
+        near, far = [min(ax, bx), min(ay, by)], [max(ax, bx), max(ay, by)]
+        flat = [axis for axis in (0, 1) if near[axis] == far[axis]]
+        if len(flat) != 1:
+            raise ValueError(f"wall line {points} is not along its part's sides")
+        axis = flat[0]
+        if near[axis] == 0:
+            far[axis] = thickness
+        elif far[axis] == bounds[axis]:
+            near[axis] -= thickness
+        else:
+            raise ValueError(f"wall line {points} is not on its part's edge")
+        strips.append((near[0], near[1], far[0], far[1]))
+    return strips
+
+
+def piece_walls(piece: dict[str, Any]) -> list[dict[str, float]]:
+    """The solid blocks standing in one terrain piece, in board coordinates.
+
+    A piece is built of parts, each with its own wall lines. A part sits where
+    its `origin` says, in the same frame as the piece's outline, and turns about
+    its own corner: read that way all 1,260 parts lie inside their piece, and
+    read any other way at least 372 stick out, by up to 5.7 inches.
     """
     footprint = piece["footprint"]
-    origin_x, origin_y = footprint["origin"]["x"], footprint["origin"]["y"]
-    angle = math.radians(footprint.get("rotationDeg") or 0.0)
-    cos_a, sin_a = math.cos(angle), math.sin(angle)
-    shift_x, shift_y = ORIGIN_SHIFT
-    points = (piece.get("outline") or {}).get("points") or []
-    return [
-        (
-            origin_x + p["x"] * cos_a - p["y"] * sin_a + shift_x,
-            origin_y + p["x"] * sin_a + p["y"] * cos_a + shift_y,
-        )
-        for p in points
-    ]
+    walls = []
+    for part in piece["parts"]:
+        if part["name"] not in PART_HEIGHT_IN:
+            raise ValueError(
+                f"no height for {part['name']!r}; add it to PART_HEIGHT_IN"
+            )
+        bounds = (part["boundsWidthIn"], part["boundsHeightIn"])
+        for line in part["walls"]:
+            points = [(p["x"], p["y"]) for p in line["points"]]
+            for x0, y0, x1, y1 in _wall_boxes(points, bounds, line["thicknessIn"]):
+                x, y = (x0 + x1) / 2, (y0 + y1) / 2
+                x = bounds[0] - x if part["mirroredX"] else x
+                y = bounds[1] - y if part["mirroredY"] else y
+                x, y = _turned((x, y), part["rotationDeg"])
+                middle = (x + part["origin"]["x"], y + part["origin"]["y"])
+                turn = (footprint.get("rotationDeg") or 0.0) + part["rotationDeg"]
+                on_board = _on_board(footprint, middle)
+                walls.append(
+                    {
+                        "x": on_board[0],
+                        "y": on_board[1],
+                        "width": x1 - x0,
+                        "depth": y1 - y0,
+                        # A block with sides is the same after half a turn, and
+                        # its angle brings the board to the block.
+                        "angle": math.radians(-turn % 180.0),
+                        "height": PART_HEIGHT_IN[part["name"]],
+                    }
+                )
+    return walls
+
+
+def piece_details(piece: dict[str, Any]) -> dict[str, Any]:
+    """What stands in a piece: its walls, and whether units can hide in it."""
+    return {
+        "dense": any(part["material"] == "dense" for part in piece["parts"]),
+        "walls": piece_walls(piece),
+    }
 
 
 def _furthest_from_chord(
@@ -477,8 +592,12 @@ def render_map_yaml(
     pieces: list[Polygon],
     objectives: list[dict[str, Any]],
     deployment: dict[str, Any],
+    details: Sequence[dict[str, Any]] | None = None,
 ) -> str:
-    """The map file, in the same shape the hand-written ones used."""
+    """The map file, in the same shape the hand-written ones used.
+
+    `details` is what stands in each piece, from `piece_details`.
+    """
     lines = [
         "# Generated by `just fetch-maps` from the public layout API.",
         "# Edit the generator, not this file -- a re-run overwrites it.",
@@ -494,9 +613,18 @@ def render_map_yaml(
         outline = ", ".join(f"[{x:.2f}, {y:.2f}]" for x, y in deployment[role])
         lines.append(f"  {role}: [{outline}]")
     lines.append("terrain:")
-    for piece in pieces:
+    for index, piece in enumerate(pieces):
         outline = ", ".join(f"[{x:.2f}, {y:.2f}]" for x, y in piece.vertices)
         lines.append(f"  - outline: [{outline}]")
+        if details is not None:
+            lines.append(f"    dense: {str(details[index]['dense']).lower()}")
+            lines.append("    walls:")
+            for wall in details[index]["walls"]:
+                numbers = ", ".join(
+                    f"{key}: {value:.{4 if key == 'angle' else 2}f}"
+                    for key, value in wall.items()
+                )
+                lines.append(f"      - {{{numbers}}}")
     lines.append("objectives:")
     for objective in objectives:
         if "area" in objective:
@@ -521,14 +649,16 @@ def _existing_layouts(maps_dir: Path) -> dict[str, list[Polygon]]:
     }
 
 
-def convert(bundle: dict[str, Any]) -> list[tuple[list[Polygon], dict[str, Any]]]:
-    """Every usable layout in the bundle, as simplified terrain plus objectives.
+def convert(
+    bundle: dict[str, Any],
+) -> list[tuple[list[Polygon], dict[str, Any], list[dict[str, Any]]]]:
+    """Every usable layout in the bundle: terrain, deployment, and its walls.
 
     Objectives are resolved later, in `main`, because they are keyed by table
     name and the name is only known once the layouts have been matched to the
     tables they replace.
     """
-    converted: list[tuple[list[Polygon], dict[str, Any]]] = []
+    converted: list[tuple[list[Polygon], dict[str, Any], list[dict[str, Any]]]] = []
     for entry in bundle["layouts"]:
         layout = entry["layout"]
         board = layout["board"]
@@ -537,10 +667,12 @@ def convert(bundle: dict[str, Any]) -> list[tuple[list[Polygon], dict[str, Any]]
             continue
         if not deployment:
             continue
+        drawn = [piece for piece in entry["terrain"] if piece_outline(piece)]
         pieces = [
-            Polygon.from_points(simplify_outline(outline, TERRAIN_VERTEX_BUDGET))
-            for outline in (piece_outline(piece) for piece in entry["terrain"])
-            if outline
+            Polygon.from_points(
+                simplify_outline(piece_outline(piece), TERRAIN_VERTEX_BUDGET)
+            )
+            for piece in drawn
         ]
         shift_x, shift_y = ORIGIN_SHIFT
         zones = {
@@ -557,6 +689,7 @@ def convert(bundle: dict[str, Any]) -> list[tuple[list[Polygon], dict[str, Any]]
                     "player": zones["attacker"],
                     "opponent": zones["defender"],
                 },
+                [piece_details(piece) for piece in drawn],
             )
         )
     return converted
@@ -576,8 +709,9 @@ def main() -> None:
         f"{len(converted)} usable on {BOARD_WIDTH_IN:.0f}x{BOARD_HEIGHT_IN:.0f}in, {skipped} skipped"
     )
 
-    existing = _existing_layouts(maps_dir)
-    names = assign_names([pieces for pieces, _ in converted], existing)
+    # A new directory takes its table numbers from the default one.
+    existing = _existing_layouts(maps_dir) or _existing_layouts(DEFAULT_MAPS_DIR)
+    names = assign_names([pieces for pieces, _, _ in converted], existing)
     markers = json.loads(OBJECTIVE_MARKERS.read_text())
     missing = sorted(set(names) - set(markers))
     if missing:
@@ -587,7 +721,7 @@ def main() -> None:
         )
 
     maps_dir.mkdir(parents=True, exist_ok=True)
-    for name, (pieces, deployment) in sorted(
+    for name, (pieces, deployment, details) in sorted(
         zip(names, converted), key=lambda pair: pair[0]
     ):
         objectives = objectives_for(
@@ -595,14 +729,15 @@ def main() -> None:
         )
         path = maps_dir / f"{name}.yaml"
         matched = _shared_pieces(pieces, existing[name], 1.0) if name in existing else 0
-        path.write_text(render_map_yaml(name, pieces, objectives, deployment))
+        path.write_text(render_map_yaml(name, pieces, objectives, deployment, details))
         print(
             f"  {name:10s} {len(pieces):2d} pieces  {len(objectives)} objectives"
             f"  {deployment['name']:<18s}"
             f"  {matched}/{len(pieces)} pieces match"
         )
 
-    heldout = maps_dir.parent / "maps_heldout"
+    # Its own copies only: another directory holds different terrain.
+    heldout = maps_dir.with_name(f"{maps_dir.name}_heldout")
     if heldout.is_dir():
         for path in sorted(heldout.glob("*.yaml")):
             source = maps_dir / path.name

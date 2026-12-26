@@ -74,7 +74,7 @@ move without an alias.
 | 1 | objectives | `(n_objectives, 2)` normalized to `[-1, 1]`, or `(n_objectives, 5)` with `observe_objective_control` — location plus normalized player count, opponent count and radius; `+1` trailing `present` column with `objective_budget` |
 | 2 | player models | `(n_models, feature_dim)` |
 | 3 | opponent models | `(n_opponent_models, feature_dim)` — 0 rows when no opponents |
-| 4 | terrain | `(n_terrain, 17)` — `2 * TERRAIN_VERTEX_BUDGET + 1`: normalized outline vertices, padded to 8, plus the real vertex count. 0 rows when no terrain; the *sequence* is padded to `terrain_budget` when set |
+| 4 | terrain | `(n_terrain, 17)` — `2 * TERRAIN_VERTEX_BUDGET + 1`: normalized outline vertices, padded to 8, plus the real vertex count (`wall_budget` puts `1 + 7 * wall_budget` wall numbers in front). 0 rows when no terrain; the *sequence* is padded to `terrain_budget` when set |
 | 5 | action mask | `(n_models, n_actions)`, bool |
 
 `feature_dim = base + n_opponent`, where base covers normalized location, distances to objectives, group_id one-hot, closest same-group **live** distance, the unit-strength column when `observe_unit_strength` is set, the two coherency columns when `observe_coherency` is set (spread ratio and component fraction) — each already a fraction, so no `NORM_` constant, and all of them inside `core`, ahead of `alive`, per the rule below — wound features (alive, wound_ratio, max_wounds_norm), and combat stats (attacks, bs, strength, ap, damage, toughness, save — each divided by its `NORM_*` constant). The trailing `n_opponent` columns are expected damage per target (player models) or zero-padding (opponent models).

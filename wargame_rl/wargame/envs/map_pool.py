@@ -106,6 +106,16 @@ def _validate_pool(layouts: Sequence[MapLayout], config: WargameEnvConfig) -> No
                 f"budget of {budget}"
             )
 
+    if config.wall_budget is not None:
+        most = max(
+            (len(f.walls) for m in layouts for f in m.terrain.footprints), default=0
+        )
+        if most > config.wall_budget:
+            raise ValueError(
+                f"map_pool has a terrain piece with {most} walls, over the "
+                f"wall_budget of {config.wall_budget}"
+            )
+
     for layout in layouts:
         for footprint in layout.terrain.footprints:
             x0, y0, x1, y1 = footprint.polygon.bounds

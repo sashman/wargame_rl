@@ -38,10 +38,16 @@ from wargame_rl.wargame.envs.types import (
     WargameTerrainObservation,
 )
 from wargame_rl.wargame.envs.types.game_timing import BattlePhase
-from wargame_rl.wargame.envs.types.terrain_observation import TERRAIN_VERTEX_BUDGET
+from wargame_rl.wargame.envs.types.terrain_observation import (
+    TERRAIN_VERTEX_BUDGET,
+    WALL_FEATURES,
+    WALL_HEIGHT_SCALE,
+    terrain_token_size,
+)
 
 if TYPE_CHECKING:
     from wargame_rl.wargame.envs.domain.entities import WargameObjective
+    from wargame_rl.wargame.envs.domain.terrain import Footprint
     from wargame_rl.wargame.envs.env_components.distance_cache import DistanceCache
     from wargame_rl.wargame.envs.types.config import ModelConfig
     from wargame_rl.wargame.envs.wargame_model import WargameModel
@@ -350,6 +356,39 @@ def _models_to_obs(
     return result
 
 
+def _wall_features(
+    piece: Footprint, budget: int, half_w: float, half_h: float
+) -> np.ndarray:
+    """Whether a piece is dense, then its walls, padded with zeros to `budget`.
+
+    A wall is its middle, half its width and half its depth as arrows across the
+    board, and its height. Arrows rather than an angle because an angle jumps
+    where a turn closes. No real wall has zero height, which marks the padding.
+    """
+    if len(piece.walls) > budget:
+        raise ValueError(
+            f"terrain piece has {len(piece.walls)} walls, over the "
+            f"wall_budget of {budget}"
+        )
+    result = np.zeros(1 + budget * WALL_FEATURES, dtype=np.float32)
+    result[0] = piece.dense
+    for index, wall in enumerate(piece.walls):
+        cos, sin = np.cos(wall.angle), np.sin(wall.angle)
+        width = wall.width / 2.0 + wall.rounding
+        depth = wall.depth / 2.0 + wall.rounding
+        start = 1 + index * WALL_FEATURES
+        result[start : start + WALL_FEATURES] = (
+            (wall.x - half_w) / half_w,
+            (wall.y - half_h) / half_h,
+            width * cos / half_w,
+            -width * sin / half_h,
+            depth * sin / half_w,
+            depth * cos / half_h,
+            wall.height / WALL_HEIGHT_SCALE,
+        )
+    return result
+
+
 def _terrain_to_obs(
     view: BattleView,
 ) -> list[WargameTerrainObservation]:
@@ -360,6 +399,7 @@ def _terrain_to_obs(
     column is zero on them and no real piece has zero vertices, which is what
     the network keys on to drop them from attention.
 
+    When `wall_budget` is set, each piece's walls come first in its token.
 
     Vertices are normalised to [-1, 1] by the board half-dimensions and padded to
     `TERRAIN_VERTEX_BUDGET` by repeating the last one, so pieces with different
@@ -376,6 +416,7 @@ def _terrain_to_obs(
     """
     half_w = view.board_width / 2.0
     half_h = view.board_height / 2.0
+    walls = view.config.wall_budget
     result: list[WargameTerrainObservation] = []
     for fp in view.terrain.footprints:
         if fp.n_vertices > TERRAIN_VERTEX_BUDGET:
@@ -391,6 +432,9 @@ def _terrain_to_obs(
         normalised[0 : 2 * TERRAIN_VERTEX_BUDGET : 2] = (padded[:, 0] - half_w) / half_w
         normalised[1 : 2 * TERRAIN_VERTEX_BUDGET : 2] = (padded[:, 1] - half_h) / half_h
         normalised[-1] = fp.n_vertices / TERRAIN_VERTEX_BUDGET
+        if walls is not None:
+            features = _wall_features(fp, walls, half_w, half_h)
+            normalised = np.concatenate([features, normalised])
         result.append(WargameTerrainObservation(outline=normalised))
 
     budget = view.config.terrain_budget
@@ -400,7 +444,7 @@ def _terrain_to_obs(
                 f"layout has {len(result)} terrain pieces, over the "
                 f"terrain_budget of {budget}"
             )
-        width = 2 * TERRAIN_VERTEX_BUDGET + 1
+        width = terrain_token_size(walls)
         result.extend(
             WargameTerrainObservation(outline=np.zeros(width, dtype=np.float32))
             for _ in range(budget - len(result))

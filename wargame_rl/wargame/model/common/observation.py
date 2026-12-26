@@ -4,7 +4,7 @@ from torch import Tensor
 
 from wargame_rl.wargame.envs.domain.shooting import expected_damage_matrix
 from wargame_rl.wargame.envs.types import WargameEnvObservation
-from wargame_rl.wargame.envs.types.terrain_observation import TERRAIN_VERTEX_BUDGET
+from wargame_rl.wargame.envs.types.terrain_observation import terrain_token_size
 from wargame_rl.wargame.model.common import Device, get_device
 
 # ---------------------------------------------------------------------------
@@ -40,7 +40,8 @@ N_BATTLE_PHASES = 5
 # box -- and that is the input every cover experiment in this repo was run
 # against: an L-shaped ruin and a solid block produced identical tokens, so no
 # policy could have distinguished them.
-TERRAIN_FEATURE_DIM = 2 * TERRAIN_VERTEX_BUDGET + 1
+# A scenario with `wall_budget` has wider tokens: `terrain_token_size(wall_budget)`.
+TERRAIN_FEATURE_DIM = terrain_token_size(None)
 
 
 def apply_action_mask(q_values: Tensor, mask: Tensor) -> Tensor:
