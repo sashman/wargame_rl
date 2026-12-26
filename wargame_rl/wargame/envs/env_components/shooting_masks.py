@@ -29,7 +29,7 @@ def _engaged_shooters(
     player_groups: np.ndarray | None,
     *,
     engagement_range: float,
-    base_diameter: float,
+    base_diameter: float | np.ndarray,
 ) -> np.ndarray:
     """``(n_player,)`` — which of my models may not shoot because of contact.
 
@@ -182,6 +182,7 @@ def compute_threat_counts(
     player_max_ranges: np.ndarray,
     opponent_max_ranges: np.ndarray,
     los_matrix_fn: LosMatrixFn,
+    base_gaps: np.ndarray | None = None,
 ) -> ThreatCounts:
     """Mutual threat counts and per-side "has a target" masks.
 
@@ -219,6 +220,8 @@ def compute_threat_counts(
 
     deltas = player_positions[:, np.newaxis, :] - opponent_positions[np.newaxis, :, :]
     distances = np.linalg.norm(deltas, axis=2)  # (n_player, n_opponent)
+    if base_gaps is not None:
+        distances = distances - base_gaps
 
     both_alive = (
         np.asarray(player_alive, dtype=bool)[:, np.newaxis]
@@ -338,6 +341,7 @@ def compute_unit_shooting_masks(
     engagement_range: float = 0.0,
     base_diameter: float = 0.0,
     exclude_engaged_targets: bool = False,
+    base_gaps: np.ndarray | None = None,
 ) -> np.ndarray:
     """Which enemy **units** each model may declare against: ``(n_player, n_groups)``.
 
@@ -366,6 +370,11 @@ def compute_unit_shooting_masks(
     and a **bit-identical no-op today**, and it is wired now rather than with
     the charge so that the rules correction and the mechanic are separately
     attributable.
+
+    `base_gaps` is ``(n_player, n_opponent)``: how much nearer two models' bases
+    are than their centres. Given it, range and contact are measured between
+    the bases themselves. Without it, range runs between centres and contact
+    uses the one `base_diameter`.
     """
     n_player = len(player_positions)
     mask = np.zeros((n_player, n_groups), dtype=bool)
@@ -374,6 +383,11 @@ def compute_unit_shooting_masks(
 
     deltas = player_positions[:, np.newaxis, :] - opponent_positions[np.newaxis, :, :]
     distances = np.linalg.norm(deltas, axis=2)
+    contact: float | np.ndarray = base_diameter
+    contact_back: float | np.ndarray = base_diameter
+    if base_gaps is not None:
+        distances = distances - base_gaps
+        contact, contact_back = base_gaps, base_gaps.T
     alive_targets = np.asarray(opponent_alive, dtype=bool)
 
     shooters = np.asarray(player_alive, dtype=bool) & (player_max_ranges > 0)
@@ -387,7 +401,7 @@ def compute_unit_shooting_masks(
             alive_targets,
             player_groups,
             engagement_range=engagement_range,
-            base_diameter=base_diameter,
+            base_diameter=contact,
         )
     if not shooters.any():
         return mask
@@ -428,7 +442,7 @@ def compute_unit_shooting_masks(
             # unit -- the 2026-08-19 corpse defect, on the target axis.
             alive_targets,
             engagement_range=engagement_range,
-            base_diameter=base_diameter,
+            base_diameter=contact_back,
         )
         targetable_group = ~engaged_units(target_engaged, target_groups, n_groups)
 

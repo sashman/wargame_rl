@@ -78,6 +78,9 @@ class RulesSnapshot(BaseModel):
     base_radius: float
     los_sample_step: float
     blocking_mask: list[list[bool]] | None = None
+    base_edge_shooting: bool = False
+    """Whether sight ran between bases and past walls. A snapshot carries no
+    walls, so a replay cannot trace that sight and must say so."""
 
 
 class ModelSnapshot(BaseModel):
@@ -102,6 +105,9 @@ class ModelSnapshot(BaseModel):
     fell_back_this_turn: bool = False
     """Whether this model's UNIT withdrew from melee this turn, forfeiting its
     shooting and its charge. ``False`` on pre-2.7 recordings."""
+    gave_itself_away: bool = False
+    """Whether this model's UNIT has shot since its own last turn began, so that
+    it cannot hide. ``False`` on recordings made before units could hide."""
     weapons: list[WeaponSnapshot]
     distances_to_objectives: list[float]
     at_objective: list[bool]
@@ -361,6 +367,7 @@ def _model_to_snapshot(
         advanced_this_turn=model.advanced_this_turn,
         charged_this_turn=model.charged_this_turn,
         fell_back_this_turn=model.fell_back_this_turn,
+        gave_itself_away=model.gave_itself_away,
         weapons=weapons,
         distances_to_objectives=dists,
         at_objective=at_obj,
@@ -671,6 +678,7 @@ def _rules_snapshot(config: WargameEnvConfig) -> RulesSnapshot:
         engagement_range=float(rules.engagement_range),
         base_radius=float(rules.base_radius),
         los_sample_step=float(rules.los_sample_step),
+        base_edge_shooting=config.base_edge_shooting,
         blocking_mask=(
             [[bool(cell) for cell in row] for row in np.asarray(mask).tolist()]
             if mask is not None

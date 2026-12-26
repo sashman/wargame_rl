@@ -61,6 +61,7 @@ def restore_models(
         )
         model.stats["current_wounds"] = snapshot.current_wounds
         model.advanced_this_turn = snapshot.advanced_this_turn
+        model.gave_itself_away = snapshot.gave_itself_away
         model.previous_closest_objective_distance = None
         model.best_closest_objective_distance = None
         model.model_rewards_history.clear()

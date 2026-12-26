@@ -14,9 +14,8 @@ from typing import cast
 
 import numpy as np
 
-from wargame_rl.wargame.envs.domain.terrain import Footprint, Terrain
+from wargame_rl.wargame.envs.domain.terrain import Terrain
 from wargame_rl.wargame.envs.types.config import DeploymentConfig, ObjectiveConfig
-from wargame_rl.wargame.envs.types.geometry import Polygon
 
 
 @dataclass(frozen=True)
@@ -82,7 +81,7 @@ class MapLayout:
             return out[::-1] if flip_x != flip_y else out
 
         footprints = [
-            Footprint(Polygon(mirror_points(piece.polygon.vertices)))
+            piece.mirrored(board_width, board_height, flip_x, flip_y)
             for piece in self.terrain.footprints
         ]
         objectives = None

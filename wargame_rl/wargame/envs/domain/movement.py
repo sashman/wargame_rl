@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from wargame_rl.wargame.envs.domain.walls import Walls
+
 # Fraction of a base radius left between two touching models. Stopping *exactly*
 # at contact leaves the endpoint on the overlap boundary, where a float rounding
 # either way decides whether the position is legal -- so a model would sometimes
@@ -147,6 +149,8 @@ def back_off_to_unengaged(
     enemy_reach: np.ndarray,
     occupied_centres: np.ndarray | None = None,
     occupied_reach: np.ndarray | None = None,
+    walls: Walls | None = None,
+    base_radius: float = 0.0,
 ) -> np.ndarray:
     """Pull an endpoint back along its own heading until it is unengaged.
 
@@ -177,6 +181,9 @@ def back_off_to_unengaged(
     against 0.0000% with the rule off. Both constraints have to be satisfied by
     the same point, so both contribute forbidden spans to one walk.
 
+    `walls` are blocks this base may cross but not end on. They forbid spans of
+    the same walk, for the same reason.
+
     Returns `start` when no legal point exists short of it, which is the rules'
     own remedy: the move is not made.
     """
@@ -189,7 +196,8 @@ def back_off_to_unengaged(
     ):
         centres = np.vstack([centres, occupied_centres])
         reach = np.concatenate([reach, occupied_reach])
-    if centres.shape[0] == 0:
+    walled = walls is not None and walls.touch(resolved, base_radius)
+    if centres.shape[0] == 0 and not walled:
         return resolved
     direction = resolved - start
     length_squared = float(direction @ direction)
@@ -202,18 +210,30 @@ def back_off_to_unengaged(
     c = np.einsum("ij,ij->i", offsets, offsets) - reach**2
     discriminant = b**2 - length_squared * c
     hit = discriminant > 0.0
-    if not np.any(hit):
+    if not np.any(hit) and not walled:
         return resolved
     root = np.sqrt(discriminant[hit])
     lo = (-b[hit] - root) / length_squared
     hi = (-b[hit] + root) / length_squared
+
+    if walled and walls is not None:
+        wall_lo, wall_hi = walls.spans(start, resolved, base_radius)
+        lo, hi = np.concatenate([lo, wall_lo]), np.concatenate([hi, wall_hi])
 
     t = 1.0
     # Each step exits one ring; there are finitely many, so this terminates.
     for _ in range(len(lo) + 1):
         inside = (lo < t) & (t < hi)
         if not np.any(inside):
-            return start + t * direction if t > 0.0 else start
+            if t <= 0.0:
+                return start
+            end: np.ndarray = start + t * direction
+            if walled or walls is None or not walls.touch(end, base_radius):
+                return end
+            # Backing off a base ended on a wall the move itself had cleared.
+            return back_off_to_unengaged(
+                start, end, centres, reach, walls=walls, base_radius=base_radius
+            )
         t = float(np.min(lo[inside])) - _ENDPOINT_EPSILON
         if t <= 0.0:
             return start

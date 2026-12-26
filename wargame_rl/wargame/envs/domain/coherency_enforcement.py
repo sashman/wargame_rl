@@ -90,6 +90,7 @@ from wargame_rl.wargame.envs.domain.coherency import (
     base_to_base_distances,
     evaluate_coherency,
 )
+from wargame_rl.wargame.envs.domain.walls import Walls
 
 if TYPE_CHECKING:
     from wargame_rl.wargame.envs.domain.entities import WargameModel
@@ -138,6 +139,7 @@ def _repair_stragglers(
     models: list[WargameModel],
     nearest_distance: float,
     furthest_distance: float,
+    walls: Walls | None = None,
 ) -> int:
     """Gather each broken unit's strays back onto its body. Mutates locations.
 
@@ -211,6 +213,8 @@ def _repair_stragglers(
                 float(radii[anchor_idx]),
                 nearest_distance,
             )
+            if walls is not None and walls.touch(target, float(radii[stray_idx])):
+                continue  # nowhere to stand there; the caller falls back
             models[stray_idx].location = target.astype(models[stray_idx].location.dtype)
             moved += 1
             progressed = True
@@ -224,6 +228,7 @@ def enforce_after_move(
     nearest_distance: float,
     furthest_distance: float,
     mode: CoherencyEnforcement,
+    walls: Walls | None = None,
 ) -> int:
     """Return out-of-coherency models to where they started. Mutates locations.
 
@@ -245,7 +250,9 @@ def enforce_after_move(
         # Gather what can be gathered, then hand whatever is still broken to the
         # spec's own consequence. Composing rather than duplicating keeps the
         # overlap cascade and the fixed-point iteration in one place.
-        repaired = _repair_stragglers(models, nearest_distance, furthest_distance)
+        repaired = _repair_stragglers(
+            models, nearest_distance, furthest_distance, walls
+        )
         return repaired + enforce_after_move(
             models,
             nearest_distance,

@@ -43,6 +43,7 @@ from wargame_rl.wargame.envs.domain.shooting import (
     _allocate_target,
     resolve_attack,
 )
+from wargame_rl.wargame.envs.domain.walls import Walls
 
 
 @runtime_checkable
@@ -300,6 +301,7 @@ class OverrunRules:
     board: tuple[float, float]
     coherency_nearest: float
     coherency_furthest: float
+    walls: Walls | None = None
 
 
 def _contact_matrix(
@@ -522,6 +524,7 @@ def resolve_fight_step(
                     board=overrun.board,
                     coherency_nearest=overrun.coherency_nearest,
                     coherency_furthest=overrun.coherency_furthest,
+                    walls=overrun.walls,
                 )
                 reached = fight_eligible_units(
                     sides[turn].models,

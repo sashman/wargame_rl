@@ -46,6 +46,7 @@ from wargame_rl.wargame.envs.domain.coherency import evaluate_coherency
 from wargame_rl.wargame.envs.domain.engagement import engagement_matrix
 from wargame_rl.wargame.envs.domain.entities import WargameModel
 from wargame_rl.wargame.envs.domain.movement import back_off_to_unengaged, resolve_move
+from wargame_rl.wargame.envs.domain.walls import Walls
 
 # A model whose base already touches an enemy's is "in base contact" and the
 # rules pin it. Bases touch at exactly `r_a + r_b`, so a tolerance decides the
@@ -85,6 +86,7 @@ def pile_in(
     board: tuple[float, float],
     coherency_nearest: float,
     coherency_furthest: float,
+    walls: Walls | None = None,
 ) -> list[int]:
     """Pile in every eligible unit, and report which group ids moved.
 
@@ -166,6 +168,7 @@ def pile_in(
             base_radius=base_radius,
             lower=lower,
             upper=upper,
+            walls=walls,
         ) and _is_legal(
             models,
             members,
@@ -200,6 +203,7 @@ def _move_unit(
     base_radius: float,
     lower: np.ndarray,
     upper: np.ndarray,
+    walls: Walls | None = None,
 ) -> bool:
     """Walk each unpinned member toward its closest pile-in target.
 
@@ -267,6 +271,8 @@ def _move_unit(
             np.empty(0, dtype=float),
             occupied_centres,
             occupied_reach,
+            walls,
+            model.base_radius,
         )
         if not np.array_equal(resolved, model.location):
             model.location = resolved

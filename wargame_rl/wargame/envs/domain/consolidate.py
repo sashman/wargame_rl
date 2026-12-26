@@ -52,6 +52,7 @@ from wargame_rl.wargame.envs.domain.coherency import evaluate_coherency
 from wargame_rl.wargame.envs.domain.engagement import engagement_matrix
 from wargame_rl.wargame.envs.domain.entities import WargameModel, WargameObjective
 from wargame_rl.wargame.envs.domain.movement import back_off_to_unengaged, resolve_move
+from wargame_rl.wargame.envs.domain.walls import Walls
 
 # A model already inside its objective has nothing to gain, and floating point
 # makes "exactly on the boundary" a coin toss. Anything under this counts as
@@ -134,6 +135,7 @@ def consolidate_objective(
     board: tuple[float, float],
     coherency_nearest: float,
     coherency_furthest: float,
+    walls: Walls | None = None,
 ) -> list[int]:
     """Move every eligible unit in Objective mode, and report which ones moved.
 
@@ -213,6 +215,7 @@ def consolidate_objective(
             base_radius=base_radius,
             lower=lower,
             upper=upper,
+            walls=walls,
         ):
             after = objective_offsets()[:, objective]
             if _is_legal(
@@ -246,6 +249,7 @@ def _move_unit(
     base_radius: float,
     lower: np.ndarray,
     upper: np.ndarray,
+    walls: Walls | None = None,
 ) -> bool:
     """Walk each member toward the objective, at most `max_distance`.
 
@@ -312,6 +316,8 @@ def _move_unit(
             engagement_reach,
             occupied_centres,
             occupied_reach,
+            walls,
+            model.base_radius,
         )
         if not np.array_equal(resolved, model.location):
             model.location = resolved

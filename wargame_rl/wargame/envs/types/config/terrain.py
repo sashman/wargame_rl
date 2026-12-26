@@ -8,6 +8,28 @@ from wargame_rl.wargame.envs.types.config.entities import ObjectiveConfig
 from wargame_rl.wargame.envs.types.geometry import Polygon
 
 
+class WallConfig(BaseModel):
+    """A solid block: a turned rectangle, or a pillar if it has no width or depth.
+
+    Lengths are in board units. `angle` is in radians, and a point is brought
+    into the block's own frame by turning it by that angle.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    x: float
+    y: float
+    width: float = Field(ge=0)
+    depth: float = Field(ge=0)
+    angle: float = 0.0
+    rounding: float = Field(
+        default=0.0, ge=0, description="How far the block is grown outwards."
+    )
+    height: float = Field(
+        default=5.0, gt=0, description="Sight passes over it above this height."
+    )
+
+
 class TerrainPieceConfig(BaseModel):
     """One terrain piece: either an axis-aligned rectangle or an explicit outline.
 
@@ -29,6 +51,16 @@ class TerrainPieceConfig(BaseModel):
         min_length=3,
         description="Closed outline as (x, y) vertices in board units. May be "
         "concave. Mutually exclusive with `footprint`.",
+    )
+    walls: list[WallConfig] = Field(
+        default_factory=list,
+        description="Solid blocks standing in this piece. They do nothing until "
+        "`solid_walls` or `base_edge_shooting` is on.",
+    )
+    dense: bool = Field(
+        default=True,
+        description="Whether units can hide in this piece. Read only when "
+        "`hidden_units` is on.",
     )
 
     @model_validator(mode="after")

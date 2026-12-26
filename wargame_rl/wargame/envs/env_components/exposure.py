@@ -167,6 +167,7 @@ def record_shooting_phase(
     opponent_max_ranges: np.ndarray,
     footprints: list[Footprint],
     los_matrix_fn: LosMatrixFn,
+    base_gaps: np.ndarray | None = None,
 ) -> None:
     """Sample both sides of the shooting exchange and feed *tracker*.
 
@@ -191,6 +192,7 @@ def record_shooting_phase(
         player_max_ranges,
         opponent_max_ranges,
         los_matrix_fn,
+        base_gaps,
     )
     tracker.record(
         exposed=threats.threat_to_player > 0,

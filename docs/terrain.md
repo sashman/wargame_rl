@@ -2,7 +2,7 @@
 
 ## Overview
 
-Terrain (Ruins) blocks **line of sight only**: a terrain piece is a **closed outline** — a rectangle is just the common case — and the outline itself is the LOS blocker. Movement is unaffected by terrain; models move through and stand inside a footprint freely. (Models do block *each other* once they have bases: see [movement.md](movement.md).)
+By default, terrain (Ruins) blocks **line of sight only**: a terrain piece is a **closed outline** — a rectangle is just the common case — and the outline itself is the LOS blocker. Movement is unaffected by terrain; models move through and stand inside a footprint freely. (Models do block *each other* once they have bases: see [movement.md](movement.md).)
 
 A ruin blocks the line between two models only when its footprint lies between them and **both** models are outside it. A model inside a ruin can see out and be seen into (see-out / see-into exceptions, evaluated per ruin independently).
 
@@ -316,7 +316,43 @@ Because all LOS queries route through the single `line_of_sight_matrix` seam on 
 
 ## Movement
 
-Terrain does **not** affect movement. Models can move through and stand inside a footprint freely. This is verified by `test_terrain_movement_through_footprint` in `tests/test_env.py`. Other *models* do obstruct, once they have a base — see [movement.md](movement.md).
+Terrain does **not** affect movement unless `solid_walls` is on. Models can move through and stand inside a footprint freely. This is verified by `test_terrain_movement_through_footprint` in `tests/test_env.py`. Other *models* do obstruct, once they have a base — see [movement.md](movement.md).
+
+## Walls, base-to-base shooting and hidden units
+
+Three options bring shooting and movement closer to a physical table. All are off
+by default, and with all three off the game is exactly what it was without them.
+
+| Option | What it does |
+|---|---|
+| `base_edge_shooting` | Sight, weapon range and contact (for shooting) are measured between bases, using each model's own radius and `height`. A model is seen if any of 7×7 lines between the two bases is clear. A piece either *base* touches does not block. Walls block up to their height, whoever stands beside them. |
+| `solid_walls` | No model may be placed on a wall or end a move on one. A move that would is shortened along its own line. Walls may still be crossed. |
+| `hidden_units` | A model with `can_hide`, in a `dense` piece, is seen only from within `detection_range` (15") — unless its unit has shot since its own last turn began. |
+
+Walls belong to a terrain piece. Lengths are in board units and `angle` in radians:
+
+```yaml
+base_edge_shooting: true
+solid_walls: true
+hidden_units: true
+terrain:
+  - outline: [[20, 10], [30, 10], [30, 16], [20, 16]]
+    dense: true
+    walls:
+      - { x: 25, y: 10.5, width: 8, depth: 0.5, height: 5 }
+```
+
+`domain/walls.py` holds the blocks and `domain/body_sight.py` traces between bases.
+`WargameEnv.shooting_sight` is the entry point: it returns `line_of_sight_matrix`
+itself while the options are off.
+
+Not covered:
+
+- **The agent does not observe walls**, heights, or whether a unit has given itself away.
+- The maps in `configs/evaluation/maps/` carry no walls.
+- Charging and fighting still use the one `base_radius` for contact.
+- A recording made with `base_edge_shooting` cannot show the threat overlays, because
+  snapshots carry no walls.
 
 ## Observation
 
@@ -410,7 +446,7 @@ The following terrain features are deferred to later milestones:
 
 | Feature | Description |
 |---------|-------------|
-| Walls | Thin L-shaped segments within a footprint for finer-grained LOS and rendering |
+| Walls in observations and rendering | Walls exist (see above) but are neither observed nor drawn |
 | Dense/Woods | "Not fully visible" partial obscuring distinct from the Ruins block |
 | Cover bonus | +1 armour save vs ranged when not fully visible due to terrain |
 | Difficult terrain | Movement speed penalty |

@@ -44,7 +44,7 @@ def _load_layouts(spec: MapPoolConfig) -> list[MapLayout]:
         terrain_map = parse_yaml_raw_as(TerrainMapConfig, path.read_text())
         layouts[terrain_map.name] = MapLayout(
             name=terrain_map.name,
-            terrain=Terrain([Footprint(p.to_polygon()) for p in terrain_map.terrain]),
+            terrain=Terrain([Footprint.from_config(p) for p in terrain_map.terrain]),
             objectives=(
                 None
                 if terrain_map.objectives is None

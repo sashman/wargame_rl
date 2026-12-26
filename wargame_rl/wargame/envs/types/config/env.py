@@ -524,6 +524,36 @@ class WargameEnvConfig(BaseModel):
             "Smaller is more faithful and slower — cost is linear in it."
         ),
     )
+    base_edge_shooting: bool = Field(
+        default=False,
+        description=(
+            "Measure shooting between bases instead of centres. A model is seen "
+            "if any part of it can be, walls block sight up to their height, "
+            "and weapon range and contact with the enemy use each model's own "
+            "base. Off = one line between centres that ignores walls."
+        ),
+    )
+    solid_walls: bool = Field(
+        default=False,
+        description=(
+            "No model may be placed on a wall or end a move on one. A move that "
+            "would stops short of it. Walls may still be crossed."
+        ),
+    )
+    hidden_units: bool = Field(
+        default=False,
+        description=(
+            "A model that can hide, in dense terrain, is seen only from within "
+            "`detection_range`, unless its unit has shot since its own last "
+            "turn began."
+        ),
+    )
+    detection_range: float = Field(
+        default=15.0,
+        gt=0,
+        description="How near, in inches from base to base, a hidden model is "
+        "seen from. Read only when `hidden_units` is on.",
+    )
     reward_phases: list[RewardPhaseConfig] = Field(
         default_factory=_default_reward_phases,
         min_length=1,

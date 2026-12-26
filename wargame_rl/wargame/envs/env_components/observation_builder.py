@@ -660,7 +660,7 @@ def build_observation(
                 player_alive,
                 opponent_alive,
                 player_ranges,
-                view.line_of_sight_matrix,
+                view.shooting_sight(view.player_models, view.opponent_models),
                 np.array([m.group_id for m in view.opponent_models], dtype=int),
                 shooting_slice.end - shooting_slice.start,
                 player_advanced=player_advanced,
@@ -673,6 +673,9 @@ def build_observation(
                 base_diameter=2.0 * view.rules_quantities.base_radius,
                 exclude_engaged_targets=view.config.melee.enabled
                 and view.config.melee.shield_engaged_targets,
+                base_gaps=view.shooting_base_gaps(
+                    view.player_models, view.opponent_models
+                ),
             )
             action_mask[:, shooting_slice.start : shooting_slice.end] &= (
                 shooting_validity

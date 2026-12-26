@@ -9,10 +9,12 @@ from typing import Any
 import numpy as np
 
 from wargame_rl.wargame.envs.types import ObjectiveConfig, WargameEnvConfig
+from wargame_rl.wargame.envs.types.config.entities import INFANTRY_HEIGHT_IN
 
 from .battle import Battle
 from .entities import WargameModel, WargameObjective
 from .rules_quantities import resolve_rules_quantities
+from .scale import Scale
 from .terrain import Footprint, Terrain
 from .value_objects import (
     POSITION_DTYPE,
@@ -90,10 +92,12 @@ def _build_models(
     n_objectives: int,
     max_groups: int,
     base_radius: float = 0.0,
+    scale: Scale | None = None,
 ) -> list[WargameModel]:
     """Build a list of WargameModel instances (player or opponent)."""
     result: list[WargameModel] = []
     increment = group_span(n, max_groups)
+    scale = scale or Scale()
     for i in range(n):
         if model_configs is not None:
             mc = model_configs[i]
@@ -106,6 +110,7 @@ def _build_models(
             max_wounds = 100
             toughness = 3
             save = 4
+        height = INFANTRY_HEIGHT_IN if model_configs is None else mc.height
         result.append(
             WargameModel(
                 location=zero_position(),
@@ -122,6 +127,8 @@ def _build_models(
                 ),
             )
         )
+        result[-1].height = scale.to_units(height)
+        result[-1].can_hide = model_configs is None or mc.can_hide
     return result
 
 
@@ -183,13 +190,15 @@ def from_config(config: WargameEnvConfig) -> Battle:
     board_height = config.board_height
     n_objectives = config.number_of_objectives
 
-    base_radius = resolve_rules_quantities(config).base_radius
+    quantities = resolve_rules_quantities(config)
+    base_radius = quantities.base_radius
     player_models = _build_models(
         config.number_of_wargame_models,
         config.models,
         n_objectives,
         config.max_groups,
         base_radius,
+        quantities.scale,
     )
     opponent_models = _build_models(
         config.number_of_opponent_models,
@@ -197,6 +206,7 @@ def from_config(config: WargameEnvConfig) -> Battle:
         n_objectives,
         config.max_groups,
         base_radius,
+        quantities.scale,
     )
     objectives = _build_objectives(config)
 
@@ -223,7 +233,7 @@ def from_config(config: WargameEnvConfig) -> Battle:
 
     # `to_polygon` is where a config's chosen form -- inclusive cell rectangle or
     # explicit outline -- becomes the one shape the domain holds.
-    footprints = [Footprint(tp.to_polygon()) for tp in (config.terrain or [])]
+    footprints = [Footprint.from_config(tp) for tp in (config.terrain or [])]
     terrain = Terrain(footprints)
 
     return Battle(

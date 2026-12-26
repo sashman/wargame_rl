@@ -20,6 +20,7 @@ from wargame_rl.wargame.envs.domain.value_objects import (
     position,
     zero_position,
 )
+from wargame_rl.wargame.envs.domain.walls import Walls
 from wargame_rl.wargame.envs.types.config import (
     CoherencyConfig,
     ModelConfig,
@@ -60,9 +61,14 @@ def _is_clear(
 
 
 def _fits_in_zone(
-    candidate: tuple[float, float], zone: Polygon | None, base_radius: float
+    candidate: tuple[float, float],
+    zone: Polygon | None,
+    base_radius: float,
+    walls: Walls | None = None,
 ) -> bool:
     """Whether a model at *candidate* stands *wholly* inside a deployment zone.
+
+    With `walls`, it must also stand clear of every one of them.
 
     The whole base has to fit, not just the centre -- the rules' *wholly within*.
 
@@ -83,6 +89,8 @@ def _fits_in_zone(
     Distance to the outline is exact for any simple polygon, and measured 2-3x
     FASTER than the four probes it replaces.
     """
+    if walls is not None and walls.touch(np.array(candidate), base_radius):
+        return False
     if zone is None:
         return True
     x, y = candidate
@@ -103,12 +111,13 @@ def _sample_unoccupied(
     rng: Generator,
     zone: Polygon | None = None,
     base_radius: float = 0.0,
+    walls: Walls | None = None,
 ) -> tuple[float, float]:
     """Return a random point in the zone whose base clears every placed base."""
     for _ in range(_MAX_PLACEMENT_RETRIES):
         candidate = (float(rng.uniform(x_min, x_max)), float(rng.uniform(y_min, y_max)))
         if _is_clear(candidate, occupied, min_separation) and _fits_in_zone(
-            candidate, zone, base_radius
+            candidate, zone, base_radius, walls
         ):
             return candidate
     raise RuntimeError(
@@ -130,6 +139,7 @@ def _sample_near_anchor(
     rng: Generator,
     zone: Polygon | None = None,
     base_radius: float = 0.0,
+    walls: Walls | None = None,
 ) -> tuple[float, float]:
     """Return a random point within *max_dist* (L2) of *anchor*, inside the zone."""
     lo_x = max(x_min, float(anchor[0]) - max_dist)
@@ -151,7 +161,7 @@ def _sample_near_anchor(
         dy = y - float(anchor[1])
         if (
             (dx * dx + dy * dy) <= max_dist_sq
-            and _fits_in_zone((x, y), zone, base_radius)
+            and _fits_in_zone((x, y), zone, base_radius, walls)
             and _is_clear((x, y), occupied, min_separation)
         ):
             return (x, y)
@@ -173,6 +183,7 @@ def _sample_coherent_member(
     rng: Generator,
     zone: Polygon | None = None,
     base_radius: float = 0.0,
+    walls: Walls | None = None,
 ) -> tuple[float, float] | None:
     """A point that keeps its unit in coherency, given where the unit already is.
 
@@ -216,7 +227,7 @@ def _sample_coherent_member(
             dx, dy = candidate[0] - anchor[0], candidate[1] - anchor[1]
             if dx * dx + dy * dy > chain_sq:
                 continue
-            if not _fits_in_zone(candidate, zone, base_radius):
+            if not _fits_in_zone(candidate, zone, base_radius, walls):
                 continue
             if not _is_clear(candidate, occupied, min_separation):
                 continue
@@ -237,6 +248,7 @@ def wargame_model_placement(
     base_radius: float = 0.0,
     coherency: CoherencyConfig | None = None,
     zone: Polygon | None = None,
+    walls: Walls | None = None,
 ) -> None:
     """Place models randomly inside the deployment zone, group-aware.
 
@@ -317,6 +329,7 @@ def wargame_model_placement(
                         rng,
                         zone,
                         base_radius,
+                        walls,
                     )
                 elif coherent:
                     candidate = _sample_coherent_member(
@@ -332,6 +345,7 @@ def wargame_model_placement(
                         rng,
                         zone,
                         base_radius,
+                        walls,
                     )
                     if candidate is None:
                         break
@@ -354,6 +368,7 @@ def wargame_model_placement(
                         rng,
                         zone,
                         base_radius,
+                        walls,
                     )
 
                 trial_occupied.append(loc)
@@ -423,6 +438,7 @@ def start_group_on_objective(
     rng: Generator,
     base_radius: float = 0.0,
     engagement_range: float = 0.0,
+    walls: Walls | None = None,
 ) -> int | None:
     """Move one whole player group off its deployment position onto an objective.
 
@@ -499,6 +515,12 @@ def start_group_on_objective(
             hostile=hostile,
             hostile_separation=hostile_separation,
         )
+        if (
+            spot is not None
+            and walls is not None
+            and walls.touch(np.array(spot), base_radius)
+        ):
+            spot = None
         if spot is None:
             # A model that could not be fitted keeps its deployment position --
             # which was left out of `occupied` on the assumption it would move,
@@ -1007,6 +1029,8 @@ def place_for_episode(
             )
         )
 
+    walls = battle.terrain.walls if config.solid_walls else None
+
     # Place player models
     if config.has_fixed_model_positions and config.models is not None:
         fixed_wargame_model_placement(battle.player_models, config.models)
@@ -1019,6 +1043,7 @@ def place_for_episode(
             base_radius=base_radius,
             coherency=config.coherency,
             zone=player_zone,
+            walls=walls,
         )
 
     # Place objectives.
@@ -1082,6 +1107,7 @@ def place_for_episode(
                 base_radius=base_radius,
                 coherency=config.coherency,
                 zone=opponent_zone,
+                walls=walls,
             )
 
     # Last, so its draws cannot shift anything else *placed* this episode. They
@@ -1105,4 +1131,5 @@ def place_for_episode(
                 rng,
                 base_radius=base_radius,
                 engagement_range=resolve_rules_quantities(config).engagement_range,
+                walls=walls,
             )

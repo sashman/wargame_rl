@@ -9,6 +9,9 @@ from wargame_rl.wargame.envs.types.config._validation import (
 )
 from wargame_rl.wargame.envs.types.geometry import Polygon
 
+# A 32mm infantry figure, in inches. Vehicles and monsters set their own.
+INFANTRY_HEIGHT_IN = 1.85
+
 
 class WeaponProfile(BaseModel):
     """Weapon stat block with range and resolution stats."""
@@ -128,6 +131,17 @@ class ModelConfig(BaseModel):
         ge=2,
         le=7,
         description="Base armour save (e.g. 4 means 4+, 7 means no armour)",
+    )
+    height: float = Field(
+        default=INFANTRY_HEIGHT_IN,
+        gt=0,
+        description="How tall the model is, in inches, which decides what it "
+        "sees over walls. Read only when `base_edge_shooting` is on.",
+    )
+    can_hide: bool = Field(
+        default=True,
+        description="Whether the model can hide in dense terrain, as infantry "
+        "can. Read only when `hidden_units` is on.",
     )
     weapons: list[WeaponProfile] = Field(
         default_factory=list,

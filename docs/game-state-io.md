@@ -173,6 +173,7 @@ class ModelSnapshot(BaseModel):
     advanced_this_turn: bool
     charged_this_turn: bool = False  # 2.7: this model's UNIT charged this turn
     fell_back_this_turn: bool = False  # 2.7: withdrew from melee, no shooting
+    gave_itself_away: bool = False  # this model's UNIT has shot, so it cannot hide
     weapons: list[WeaponSnapshot]
     distances_to_objectives: list[float]
     at_objective: list[bool]

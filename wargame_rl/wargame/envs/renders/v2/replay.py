@@ -165,7 +165,8 @@ class _SnapshotView:
         """
         if self.rules_quantities is None:
             raise ValueError(
-                "this recording predates schema 2.6 and carries no sample step"
+                "this recording predates schema 2.6 and carries no sample step, "
+                "or was played with base_edge_shooting, whose walls it lacks"
             )
         return sight_matrix_from_terrain(
             origins,
@@ -290,7 +291,7 @@ def _snapshot_to_view(snapshot: GameStateSnapshot) -> _SnapshotView:
                 base_radius=rules.base_radius,
                 coherency_distance=0.0,
             )
-            if rules is not None
+            if rules is not None and not rules.base_edge_shooting
             else None
         ),
         blocking_mask=rules.blocking_mask if rules is not None else None,

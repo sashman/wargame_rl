@@ -39,6 +39,7 @@ from wargame_rl.wargame.envs.domain.value_objects import (
     position,
     zero_position,
 )
+from wargame_rl.wargame.envs.domain.walls import Walls
 from wargame_rl.wargame.envs.types import WargameEnvAction, WargameEnvConfig
 from wargame_rl.wargame.envs.types.game_timing import BattlePhase
 
@@ -2215,6 +2216,7 @@ class ActionHandler:
         *,
         phase: BattlePhase = BattlePhase.movement,
         enemy_models: list[Any] | None = None,
+        walls: Walls | None = None,
     ) -> None:
         """Apply the action tuple to the wargame models (mutates locations).
 
@@ -2229,6 +2231,8 @@ class ActionHandler:
         through but not ended on. Resolution runs in model index order, which
         gives model 0 a documented right of way — the price of a deterministic
         board.
+
+        `walls` may be crossed but not ended on, like a friendly base.
         """
         # Hoisted, and typed: python-list bounds become int64 arrays, so passing
         # them to `np.clip` would widen the result whatever the inputs are.
@@ -2350,6 +2354,7 @@ class ActionHandler:
                         np.clip(model.location + displacement, lower, upper),
                         engagement_centres,
                         engagement_reach,
+                        walls=walls,
                     )
                     continue
                 # Read live each iteration: earlier models in this loop have already
@@ -2394,6 +2399,8 @@ class ActionHandler:
                     engagement_reach,
                     occupied_centres,
                     occupied_reach,
+                    walls,
+                    model.base_radius,
                 )
 
         for batch in self._charge_batches(phase, wargame_models, action, charge_start):
@@ -2431,6 +2438,7 @@ class ActionHandler:
                 self._coherency_nearest,
                 self._coherency_furthest,
                 self._coherency_mode,
+                walls,
             )
 
 

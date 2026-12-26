@@ -11,9 +11,13 @@ rectangles, which is why `from_cell_rect` exists here as well as on `Polygon`.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
 
-from wargame_rl.wargame.envs.types.geometry import Polygon
+from wargame_rl.wargame.envs.domain.walls import Wall, Walls
+from wargame_rl.wargame.envs.types.config.terrain import TerrainPieceConfig
+from wargame_rl.wargame.envs.types.geometry import Polygon, closed_edge_ends
 
 
 class Footprint:
@@ -23,12 +27,20 @@ class Footprint:
     They are a *summary*, not the shape — anything deciding whether a point is
     in the piece must go through `contains`, or a concave ruin's notch counts as
     solid.
+
+    `walls` are the solid blocks standing in it, and `dense` says whether it
+    hides the units inside it. Both do nothing until a config switches the rules
+    that read them on.
     """
 
-    __slots__ = ("_polygon", "_bounds")
+    __slots__ = ("_polygon", "_bounds", "walls", "dense")
 
-    def __init__(self, polygon: Polygon) -> None:
+    def __init__(
+        self, polygon: Polygon, walls: Sequence[Wall] = (), dense: bool = True
+    ) -> None:
         self._polygon = polygon
+        self.walls = tuple(walls)
+        self.dense = dense
         self._bounds = polygon.bounds
 
     @property
@@ -75,7 +87,34 @@ class Footprint:
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Footprint):
             return NotImplemented
-        return bool(np.array_equal(self._polygon.vertices, other._polygon.vertices))
+        return (
+            bool(np.array_equal(self._polygon.vertices, other._polygon.vertices))
+            and self.walls == other.walls
+            and self.dense == other.dense
+        )
+
+    @classmethod
+    def from_config(cls, piece: TerrainPieceConfig) -> "Footprint":
+        """Build from an authored piece, whichever form its shape was given in."""
+        walls = [Wall(**wall.model_dump()) for wall in piece.walls]
+        return cls(piece.to_polygon(), walls, piece.dense)
+
+    def mirrored(
+        self, board_width: float, board_height: float, flip_x: bool, flip_y: bool
+    ) -> "Footprint":
+        """This piece, walls included, reflected about the board's mid-lines."""
+        corners = self._polygon.vertices.copy()
+        if flip_x:
+            corners[:, 0] = board_width - corners[:, 0]
+        if flip_y:
+            corners[:, 1] = board_height - corners[:, 1]
+        if flip_x != flip_y:
+            corners = corners[::-1]
+        walls = [
+            wall.mirrored(board_width, board_height, flip_x, flip_y)
+            for wall in self.walls
+        ]
+        return Footprint(Polygon(corners), walls, self.dense)
 
     @classmethod
     def from_corners(cls, x0: float, y0: float, x1: float, y1: float) -> "Footprint":
@@ -109,7 +148,16 @@ class Terrain:
     allocation in the hottest loop in the environment.
     """
 
-    __slots__ = ("_footprints", "_outlines", "_vertex_counts")
+    __slots__ = (
+        "_footprints",
+        "_outlines",
+        "_vertex_counts",
+        "walls",
+        "dense",
+        "edge_ends",
+        "middles",
+        "reach",
+    )
 
     def __init__(self, footprints: list[Footprint]) -> None:
         self._footprints = footprints
@@ -122,6 +170,15 @@ class Terrain:
         else:
             self._outlines = np.zeros((0, 0, 2), dtype=float)
             self._vertex_counts = np.zeros(0, dtype=np.intp)
+        # Every solid block, and which pieces units can hide in.
+        self.walls = Walls([wall for f in footprints for wall in f.walls])
+        self.dense = np.array([f.dense for f in footprints], dtype=bool)
+        # The far end of each edge, and a disc around each piece that rules it
+        # out cheaply.
+        self.edge_ends = closed_edge_ends(self._outlines, self._vertex_counts)
+        bounds = np.array([f.polygon.bounds for f in footprints], float).reshape(-1, 4)
+        self.middles = (bounds[:, :2] + bounds[:, 2:]) / 2.0
+        self.reach = np.linalg.norm(bounds[:, 2:] - bounds[:, :2], axis=1) / 2.0
 
     @property
     def footprints(self) -> list[Footprint]:

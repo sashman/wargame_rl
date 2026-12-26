@@ -58,6 +58,13 @@ class WargameModel:
         self.best_closest_objective_distance = best_closest_objective_distance
         self.model_rewards_history: list["ModelRewards"] = []
         self.advanced_this_turn: bool = False
+        # How tall the model is and whether its kind can hide in terrain. Fixed
+        # by the config, and read only by the shooting rules that need them.
+        self.height: float = 0.0
+        self.can_hide: bool = True
+        # Whether this model's UNIT has shot since its own last turn began, so
+        # that it can no longer hide. It lasts through the enemy's next turn.
+        self.gave_itself_away: bool = False
         # This model's UNIT's advance roll for the current turn, in inches. The
         # rules roll one D6 per unit *before* moving, so the policy must be able
         # to see it when it chooses -- see `_roll_advance_dice`. 0 outside a
@@ -124,6 +131,7 @@ class WargameModel:
         self.model_rewards_history.clear()
         self.declared_objective = -1
         self.declared_target = -1
+        self.gave_itself_away = False
         self.advanced_this_turn = False
         self.advance_roll = 0.0
         self.declared_advance = False
@@ -142,6 +150,7 @@ class WargameModel:
         the model could never have shot again. A per-turn boundary is what the
         rules' "until the end of the turn it cannot shoot" needs.
         """
+        self.gave_itself_away = False
         self.advanced_this_turn = False
         self.advance_roll = 0.0
         self.declared_advance = False

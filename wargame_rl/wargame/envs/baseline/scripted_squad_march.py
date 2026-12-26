@@ -395,6 +395,7 @@ class ScriptedSquadMarchPolicy(BaselinePolicy):
             coherency_furthest=quantities.scale.to_units(
                 env.config.coherency.furthest_distance
             ),
+            walls=env.solid_walls,
         )
         for index, model in enumerate(models):
             intended = np.asarray(model.location, dtype=float)

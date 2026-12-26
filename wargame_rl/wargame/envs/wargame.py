@@ -16,6 +16,12 @@ from wargame_rl.wargame.envs.domain.battle_factory import (
     from_config as _battle_from_config,
 )
 from wargame_rl.wargame.envs.domain.battle_factory import unit_count
+from wargame_rl.wargame.envs.domain.body_sight import (
+    SIGHT_MARGIN,
+    Bodies,
+    body_visibility,
+    touching_pieces,
+)
 from wargame_rl.wargame.envs.domain.coherency_enforcement import apply_attrition
 from wargame_rl.wargame.envs.domain.consolidate import consolidate_objective
 from wargame_rl.wargame.envs.domain.entities import alive_mask_for
@@ -57,6 +63,7 @@ from wargame_rl.wargame.envs.domain.turn_execution import (
     run_until_player_phase,
 )
 from wargame_rl.wargame.envs.domain.value_objects import BoardDimensions
+from wargame_rl.wargame.envs.domain.walls import Walls
 from wargame_rl.wargame.envs.env_components import (
     ActionHandler,
     DistanceCache,
@@ -70,6 +77,7 @@ from wargame_rl.wargame.envs.env_components.exposure import (
     record_shooting_phase,
 )
 from wargame_rl.wargame.envs.env_components.shooting_masks import (
+    LosMatrixFn,
     compute_unit_shooting_masks,
     max_weapon_ranges,
 )
@@ -109,6 +117,7 @@ from wargame_rl.wargame.envs.types import (
     WargameEnvObservation,
 )
 from wargame_rl.wargame.envs.types.config import ModelConfig
+from wargame_rl.wargame.envs.types.config.entities import INFANTRY_HEIGHT_IN
 from wargame_rl.wargame.envs.types.game_timing import BATTLE_PHASE_ORDER, GameState
 from wargame_rl.wargame.envs.types.geometry import Polygon
 from wargame_rl.wargame.envs.wargame_model import WargameModel
@@ -729,10 +738,105 @@ class WargameEnv(gym.Env):
 
         Only terrain blocks — see `domain/sight.py` for why models do not.
         """
+        if self.config.base_edge_shooting:
+            # Points have no base or height of their own, so they are taken to
+            # be the scenario's standard models.
+            standard = [
+                Bodies(
+                    np.asarray(places, dtype=float),
+                    np.full(len(places), self._rules_quantities.base_radius),
+                    np.full(len(places), self._units(INFANTRY_HEIGHT_IN)),
+                )
+                for places in (origins, targets)
+            ]
+            seen: np.ndarray = (
+                body_visibility(
+                    standard[0],
+                    standard[1],
+                    self._battle.terrain,
+                    candidates,
+                    margin=self._units(SIGHT_MARGIN),
+                    fully=False,
+                )
+                >= COVER
+            )
+            return seen
         centre: np.ndarray = (
             self.visibility_between(origins, targets, candidates, edges=False) >= COVER
         )
         return centre
+
+    @property
+    def solid_walls(self) -> Walls | None:
+        """The walls no model may stand on, or None while they are not solid."""
+        return self._battle.terrain.walls if self.config.solid_walls else None
+
+    def _units(self, inches: float) -> float:
+        return self._rules_quantities.scale.to_units(inches)
+
+    def shooting_base_gaps(
+        self, shooters: list[WargameModel], targets: list[WargameModel]
+    ) -> np.ndarray | None:
+        """``(P, Q)`` of summed base radii, or None while range runs from centres."""
+        if not self.config.base_edge_shooting:
+            return None
+        return _summed_radii(shooters, targets)
+
+    def shooting_sight(
+        self, shooters: list[WargameModel], targets: list[WargameModel]
+    ) -> LosMatrixFn:
+        """Which target models each shooter can see, under the scenario's rules.
+
+        `line_of_sight_matrix` with the models in hand, which is what lets their
+        own bases, heights and hiding places count. With `base_edge_shooting`
+        and `hidden_units` both off it *is* `line_of_sight_matrix`.
+        """
+        config = self.config
+        if not config.base_edge_shooting and not config.hidden_units:
+            return self.line_of_sight_matrix
+
+        def sight(
+            origins: np.ndarray, places: np.ndarray, candidates: np.ndarray
+        ) -> np.ndarray:
+            if config.hidden_units:
+                hidden = self._hidden_models(targets, places)
+                if hidden.any():
+                    gaps = np.linalg.norm(
+                        origins[:, np.newaxis] - places[np.newaxis], axis=2
+                    ) - _summed_radii(shooters, targets)
+                    near = gaps <= self._units(config.detection_range)
+                    candidates = candidates & (near | ~hidden)
+            if not config.base_edge_shooting:
+                return self.line_of_sight_matrix(origins, places, candidates)
+            seen: np.ndarray = (
+                body_visibility(
+                    _bodies(shooters, origins),
+                    _bodies(targets, places),
+                    self._battle.terrain,
+                    candidates,
+                    margin=self._units(SIGHT_MARGIN),
+                    fully=False,
+                )
+                >= COVER
+            )
+            return seen
+
+        return sight
+
+    def _hidden_models(
+        self, models: list[WargameModel], places: np.ndarray
+    ) -> np.ndarray:
+        """``(Q,)`` — which models are in terrain that hides them."""
+        can_hide = np.array(
+            [m.can_hide and not m.gave_itself_away for m in models], dtype=bool
+        )
+        terrain = self._battle.terrain
+        if not can_hide.any() or not terrain.dense.any():
+            return np.zeros(len(models), dtype=bool)
+        radii = np.array([m.base_radius for m in models], dtype=float)
+        inside = touching_pieces(np.asarray(places, dtype=float), radii, terrain)
+        hidden: np.ndarray = can_hide & (inside & terrain.dense).any(axis=1)
+        return hidden
 
     def visibility_between(
         self,
@@ -755,6 +859,14 @@ class WargameEnv(gym.Env):
         (CLEAR or HIDDEN, never COVER). For callers that only need "can this be
         shot at", that is a third of the work.
         """
+        if self.config.base_edge_shooting and origin_models and target_models:
+            return body_visibility(
+                _bodies(origin_models, origins),
+                _bodies(target_models, targets),
+                self._battle.terrain,
+                candidates,
+                margin=self._units(SIGHT_MARGIN),
+            )
         return visibility_matrix(
             origins,
             targets,
@@ -914,6 +1026,7 @@ class WargameEnv(gym.Env):
                         coherency_furthest=self._rules_quantities.scale.to_units(
                             self.config.coherency.furthest_distance
                         ),
+                        walls=self.solid_walls,
                     )
                     if self.config.melee.overrun
                     else None
@@ -1073,6 +1186,7 @@ class WargameEnv(gym.Env):
                     coherency_furthest=self._rules_quantities.scale.to_units(
                         self.config.coherency.furthest_distance
                     ),
+                    walls=self.solid_walls,
                 )
             )
         # ⚠ **ENGAGING MODE SECOND** (`DEFERRED: consolidate.engaging` closed
@@ -1118,6 +1232,7 @@ class WargameEnv(gym.Env):
                     coherency_furthest=self._rules_quantities.scale.to_units(
                         self.config.coherency.furthest_distance
                     ),
+                    walls=self.solid_walls,
                 )
             )
 
@@ -1147,6 +1262,7 @@ class WargameEnv(gym.Env):
             coherency_furthest=self._rules_quantities.scale.to_units(
                 self.config.coherency.furthest_distance
             ),
+            walls=self.solid_walls,
         )
         # Whom the Engaging move dragged in: enemy units engaged now that
         # were not before this force consolidated.
@@ -1569,13 +1685,21 @@ class WargameEnv(gym.Env):
         put the environment's most expensive query inside a python loop.
         """
         shots = action_handler.decode_shooting_targets(action, len(attackers))
+        cover = self._cover_mask(shots, attackers, targets)
+        fired = {
+            attackers[shooter].group_id
+            for shooter, _ in shots
+            if attackers[shooter].is_alive
+        }
+        for model in attackers:
+            model.gave_itself_away |= model.group_id in fired
         return resolve_shooting_phase(
             shots=shots,
             attackers=attackers,
             targets=targets,
             attacker_weapons=[cfg.weapons for cfg in attacker_configs or []],
             rng=self._combat_rng,
-            cover=self._cover_mask(shots, attackers, targets),
+            cover=cover,
         )
 
     def _cover_mask(
@@ -1659,6 +1783,7 @@ class WargameEnv(gym.Env):
                 self._action_handler.action_space,
                 phase=phase,
                 enemy_models=self.opponent_models,
+                walls=self.solid_walls,
             )
             # ⚠ EVERY displacing phase, not just movement -- until 2026-08-26
             # this fired only under `phase == movement`, while the melee
@@ -1764,7 +1889,7 @@ class WargameEnv(gym.Env):
                 opp_alive,
                 alive_mask_for(self.wargame_models),
                 self._opponent_max_ranges,
-                self.line_of_sight_matrix,
+                self.shooting_sight(self.opponent_models, self.wargame_models),
                 np.array([m.group_id for m in self.wargame_models], dtype=int),
                 shooting_slice.end - shooting_slice.start,
                 player_advanced=np.array(
@@ -1789,6 +1914,9 @@ class WargameEnv(gym.Env):
                 # measures a 24.6 vp seat asymmetry on one golden config.
                 exclude_engaged_targets=self.config.melee.enabled
                 and self.config.melee.shield_engaged_targets,
+                base_gaps=self.shooting_base_gaps(
+                    self.opponent_models, self.wargame_models
+                ),
             )
         )
         return mask
@@ -1803,7 +1931,8 @@ class WargameEnv(gym.Env):
             self._player_max_ranges,
             self._opponent_max_ranges,
             self.terrain.footprints,
-            self.line_of_sight_matrix,
+            self.shooting_sight(self.wargame_models, self.opponent_models),
+            self.shooting_base_gaps(self.wargame_models, self.opponent_models),
         )
 
     def _apply_opponent_action(self) -> None:
@@ -1838,6 +1967,7 @@ class WargameEnv(gym.Env):
                 self._opponent_action_handler.action_space,
                 phase=phase,
                 enemy_models=self.wargame_models,
+                walls=self.solid_walls,
             )
             if phase == BattlePhase.movement:
                 self._record_opponent_coherency()
@@ -2146,3 +2276,21 @@ def _base_radii(models: list[WargameModel] | None) -> np.ndarray | None:
     if models is None:
         return None
     return np.array([m.base_radius for m in models], dtype=float)
+
+
+def _bodies(models: list[WargameModel], places: np.ndarray) -> Bodies:
+    """The models as sight treats them, standing at `places`."""
+    return Bodies(
+        np.asarray(places, dtype=float),
+        np.array([m.base_radius for m in models], dtype=float),
+        np.array([m.height for m in models], dtype=float),
+    )
+
+
+def _summed_radii(models: list[WargameModel], others: list[WargameModel]) -> np.ndarray:
+    """``(P, Q)`` — how much nearer two models' bases are than their centres."""
+    result: np.ndarray = np.add.outer(
+        np.array([m.base_radius for m in models], dtype=float),
+        np.array([m.base_radius for m in others], dtype=float),
+    )
+    return result

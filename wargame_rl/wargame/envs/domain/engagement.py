@@ -50,13 +50,16 @@ def engagement_matrix(
     subject_alive: np.ndarray,
     *,
     engagement_range: float,
-    base_diameter: float = 0.0,
+    base_diameter: float | np.ndarray = 0.0,
 ) -> np.ndarray:
     """``(n, n_other)`` bool — is each model within engagement range of each other.
 
     Rows AND columns for destroyed models are False: a casualty engages
     nobody, and nobody engages a casualty. Both masks are required -- see the
     module docstring for the two defects that bought that decision.
+
+    `base_diameter` may be a ``(n, n_other)`` array of summed base radii, for
+    armies whose bases are not all one size.
     """
     n, n_other = len(positions), len(other_positions)
     if n == 0 or n_other == 0 or engagement_range <= 0:
@@ -76,7 +79,7 @@ def engaged_with_any(
     subject_alive: np.ndarray,
     *,
     engagement_range: float,
-    base_diameter: float = 0.0,
+    base_diameter: float | np.ndarray = 0.0,
 ) -> np.ndarray:
     """``(n,)`` bool — is each LIVING model engaged with a living enemy."""
     matrix = engagement_matrix(

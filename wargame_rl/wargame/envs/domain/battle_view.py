@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, Protocol, runtime_checkable
 
 import numpy as np
@@ -107,3 +108,11 @@ class BattleView(Protocol):
         targets: np.ndarray,
         candidates: np.ndarray | None = None,
     ) -> np.ndarray: ...
+
+    def shooting_sight(
+        self, shooters: list[WargameModel], targets: list[WargameModel]
+    ) -> Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray]: ...
+
+    def shooting_base_gaps(
+        self, shooters: list[WargameModel], targets: list[WargameModel]
+    ) -> np.ndarray | None: ...
