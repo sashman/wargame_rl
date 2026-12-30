@@ -3083,3 +3083,90 @@ CC2t did), and the planner, now paid by soldiers who deliver, learns as PC
 and PV did with the bar's: JS2 PASS on 2/3, JS1 PASS on 1–2/3, RP1 FOLLOWS on 3/3, and one
 planner collapse in six runs (the joint collapse has hit one seed in three
 on every warm-started joint arm).
+
+<a id="amendment-33"></a>
+
+## Amendment 33 — written 2026-12-30 21:28: round 13 revised before any run — JS1 and RP1 held; JS2 kept; two arms added, an anchor to a running average of the planner's own weights (JS2e) and JS2's recipe on A3 (JS2a3); on Sash's "I agree with the plan ... let us try B first"
+
+**0. Why the round changed.** No arm of amendment 32 had been launched.
+Round 12 fixed the soldiers' half; the known remaining failure is the joint
+planner's late collapse (about one seed in three on the warm-started joint
+arms), and amendment 32 held nothing against it. The fixed anchor on the
+commitment head is the one lever that stopped it (CM11, amendment 24), and it
+anchors to the run's STARTING weights, which a run from scratch cannot use.
+Sash proposed something like HAPPO, where each side learns against a partner
+that moves slowly, with an EMA. Two versions were put to Sash: (A) play half
+the games with an EMA copy of the partner, (B) anchor the live planner to its
+own EMA. Sash had A in mind and chose B first, as the simpler. **A is the next
+arm if B fails.**
+
+**1. The build** (`f78cc4f`). `--kl-ref-ema-decay d` (default 0.0: the fixed
+reference, every recorded run unchanged). After each update the reference
+becomes `d * reference + (1 - d) * network`. d = 0.98 averages over about 50
+updates, 6,400 rounds at 128 per update. The average is saved in the
+checkpoint, so a resume keeps it. One PPO loss and one Adam as before.
+⚠ Balance: the anchor adds a planner-side term to the shared encoder's
+gradient, and nothing to the soldiers'. ⚠ It does not stop the soldiers'
+updates moving the encoder under the planner's critic, and a slow enough
+collapse drags the average with it.
+
+**2. The coefficient, chosen by a rule written before the pilots were read.**
+CM11's coefficient (2.5–17) held a planner that was already good; from scratch,
+the same stiffness against a 50-update average could stop it learning. Pilots:
+JS2e's config with the bar's soldiers (`--members squad_march_committed`), seed
+1, 10,240 rounds, CPU, not on Wandb, coefficients 0 / 1 / 3 / 10, fixed (no
+adaptive target: the controller escalated in rounds 7 and 8). **Rule: the
+largest coefficient whose mean planning return AND mean commitment coverage
+over rounds 7,680–10,240 are both at least 90% of the coefficient-0 pilot's.**
+If none qualifies, 0.3 is piloted the same way.
+
+**C = pending**: the pilots were running when this was committed; their table and
+the chosen C are added here before JS2e starts.
+
+⚠ One seed, scripted soldiers: this picks a setting that does not stop
+learning. It says nothing about whether the anchor stops the collapse.
+
+**3. The arms.** Three seeds each, 122,880 rounds, every weight from scratch,
+`--num-rollout-envs 4 --rollout-rounds 32 --ent-coef 0.003 --eval-every-rounds
+512 --checkpoint-every-rounds 512`, recordings on, Wandb group
+`curriculum-cm-joint`. Launched as GPU memory frees, so seeds may start at
+different times.
+
+| arm | what | config | comparator by name |
+|---|---|---|---|
+| **JS2** (#449) | amendment 32's, unchanged | `a5_points_head_pf_pcm_to.yaml` | CM15s same seed, 0.00 ×3 (⚠ unpaired) |
+| **JS2e** ([#452](https://github.com/sashman/wargame_rl/issues/452)) | JS2 + `--kl-ref-scope commitment --kl-ref-ema-decay 0.98 --kl-ref-coef C` | the same | JS2 same seed — **paired**, one change |
+| **JS2a3** ([#453](https://github.com/sashman/wargame_rl/issues/453)) | JS2's recipe on A3's board | `a3_head_pf_pcm_to.yaml` | CM6 same seed, joint from scratch on A3, 0.00 / 0.88 / 0.94 at the cap (⚠ unpaired, reward and token both differ); A3 with no planner 0.70 / 0.80 / 0.77 |
+
+The A3 bar, measured first (n=100, seeds 700000+): `squad_march_take` and
+`squad_march_committed` both **1.000** in 5.28 turns, held 4.00.
+**Held:** JS1 (#448), since which planner reward is better matters less than
+whether joint training holds; RP1 (#450), the fallback if the split row shows
+the soldiers' half is what failed.
+
+**4. Readouts.** Amendment 32's (as-trained, plan-only, split under PC sN's
+planner on the half-step, blank-plan ablation, planning EV and return by
+quarter), at 40,960 / 81,920 / 122,880 and the in-run peak, n=100, seeds
+700000+, greedy. For JS2e also `kl_ref` by quarter. Two words are kept apart in
+every table: **learned** = the in-run-peak checkpoint reads ≥ 0.95 on the
+held-out seeds; **kept** = the cap does. A **collapse** = the plan-only row at
+the cap at least 0.20 below the same seed's plan-only row at its peak.
+
+**5. Criteria, per seed as trained at 122,880.**
+- **JS2:** PASS = success ≥ 0.95; AHEAD of CM15s = ≥ 0.05. **Does the system
+  learn the half-step from scratch?** YES if PASS ≥ 2/3; SUPPORTED if AHEAD
+  ≥ 2/3; NULL otherwise.
+- **JS2e:** the same letters, and AHEAD / BEHIND JS2's same seed by two
+  binomial SE of the difference, else LEVEL. **Does the EMA anchor stop the
+  collapse?** Only answerable if JS2 collapses on at least one seed: YES if
+  JS2e collapses on none of three and is BEHIND on none; NO if it collapses on
+  any. If JS2 does not collapse, UNTESTED, and the anchor's cost is what is
+  read. ⚠ At a one-in-three rate, three clean seeds happen by luck 30% of the
+  time: a YES here is a reason to run more seeds, not a settled result.
+- **JS2a3:** PASS ≥ 0.95. **Does the same recipe learn an easier rung?** YES if
+  PASS ≥ 2/3.
+- **Next step:** JS2e collapses → version A. The split row fails on ≥ 2/3 →
+  RP1. JS2 or JS2e says YES and JS2a3 says YES → A5.
+
+**Expectation (a guess).** JS2 PASS on 1–2/3 with one collapse; JS2e no
+collapse, slower to its peak; JS2a3 PASS on 2–3/3.
