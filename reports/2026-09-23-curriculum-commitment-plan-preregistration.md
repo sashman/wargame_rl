@@ -3138,6 +3138,24 @@ qualify), same seed, rounds, control and 90% thresholds, on the GPU. The
 largest qualifying C is JS2e's. If none qualifies, JS2e does not launch as
 specified and goes back to Sash.
 
+**Second pilots (read 23:14, all at 10,240 rounds): C = 0.01.** Thresholds:
+return ≥ 2.98, coverage ≥ 0.250.
+
+| C | planning return, by 2,560 rounds | coverage, last | entropy, last | drift from the average, last (nats) |
+|---|---|---|---|---|
+| 0.3 | 1.80 / 1.82 / 1.90 / 1.99 | 0.231 | 1.62 | 0.04 |
+| 0.1 | 1.79 / 1.91 / 2.11 / 2.25 | 0.242 | 1.43 | 0.16 |
+| 0.03 | 1.89 / 1.97 / 2.18 / 2.62 | 0.260 | 1.23 | 0.39 |
+| **0.01** | 1.95 / 2.92 / 3.15 / **3.02** | **0.276** | 0.74 | 0.61 |
+
+⚠ **Written before JS2e launched: C = 0.01 is probably too weak to stop a
+collapse.** It qualifies narrowly (3.02 against 2.98), and it lets the planner
+sit 0.6 nats from its own average, where CM11 held 0.03 nats at 2.5–17. The
+pilots show the trade directly: whatever slows a collapse slows learning too.
+The expectation for JS2e is therefore LEVEL with JS2, collapses included; a
+null here speaks about this strength and averaging window, not about slowing the
+PARTNER (version A).
+
 ⚠ One seed, scripted soldiers: this picks a setting that does not stop
 learning. It says nothing about whether the anchor stops the collapse.
 
@@ -3150,7 +3168,7 @@ different times.
 | arm | what | config | comparator by name |
 |---|---|---|---|
 | **JS2** (#449) | amendment 32's, unchanged | `a5_points_head_pf_pcm_to.yaml` | CM15s same seed, 0.00 ×3 (⚠ unpaired) |
-| **JS2e** ([#452](https://github.com/sashman/wargame_rl/issues/452)) | JS2 + `--kl-ref-scope commitment --kl-ref-ema-decay 0.98 --kl-ref-coef C` | the same | JS2 same seed — **paired**, one change |
+| **JS2e** ([#452](https://github.com/sashman/wargame_rl/issues/452)) | JS2 + `--kl-ref-scope commitment --kl-ref-ema-decay 0.98 --kl-ref-coef 0.01` | the same | JS2 same seed — **paired**, one change |
 | **JS2a3** ([#453](https://github.com/sashman/wargame_rl/issues/453)) | JS2's recipe on A3's board | `a3_head_pf_pcm_to.yaml` | CM6 same seed, joint from scratch on A3, 0.00 / 0.88 / 0.94 at the cap (⚠ unpaired, reward and token both differ); A3 with no planner 0.70 / 0.80 / 0.77 |
 
 The A3 bar, measured first (n=100, seeds 700000+): `squad_march_take` and
