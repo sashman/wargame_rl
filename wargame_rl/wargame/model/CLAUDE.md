@@ -267,6 +267,14 @@ the band however large the coefficient grows; the rule then doubles it without
 bound (~2,700 on one half-step seed, which wrecked the run). Set a ceiling
 (20) or fix the coefficient (`--kl-ref-target 0`) on every anchored arm.
 
+`--kl-ref-ema-decay` (#384, amendment 33) makes the reference MOVE: after
+each update it becomes `decay * reference + (1 - decay) * network`
+(`advance_reference`), so a run from scratch can be anchored; 0.98 averages
+over about 50 updates. The default 0.0 keeps the fixed reference. The average
+travels in the training state (`kl_reference_state`), and a resume restores
+it instead of reloading the warm start. `train/kl_ref` is then the drift from
+that average, not from the start.
+
 
 ### Who a payment reaches (`--credit`, #340)
 
