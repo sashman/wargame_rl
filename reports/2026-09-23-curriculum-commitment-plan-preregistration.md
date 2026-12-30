@@ -3120,8 +3120,23 @@ largest coefficient whose mean planning return AND mean commitment coverage
 over rounds 7,680–10,240 are both at least 90% of the coefficient-0 pilot's.**
 If none qualifies, 0.3 is piloted the same way.
 
-**C = pending**: the pilots were running when this was committed; their table and
-the chosen C are added here before JS2e starts.
+**First pilots (read 2026-12-30 22:29, the anchored ones at 8,704–9,216 of
+10,240 rounds): none qualifies.**
+
+| C | planning return, by 2,560 rounds | commitment coverage | commitment entropy, last |
+|---|---|---|---|
+| 0 | 1.87 / 2.54 / 3.22 / **3.31** | 0.22 / 0.25 / 0.27 / **0.278** | 0.76 |
+| 1 | 1.74 / 1.78 / 1.80 / 1.82 | 0.22 / 0.22 / 0.22 / 0.222 | 1.67 |
+| 3 | 1.74 / 1.74 / 1.75 / 1.74 | 0.22 / 0.22 / 0.22 / 0.214 | 1.68 |
+| 10 | 1.71 / 1.74 / 1.74 / 1.73 | 0.21 / 0.22 / 0.22 / 0.215 | 1.69 |
+
+The planner stays near uniform: a penalty against a 50-update average caps the
+speed of learning, and at C ≥ 1 the cap is far under what the reward asks.
+**Rule widened before any of these were run:** C = 0.3 / 0.1 / 0.03 / 0.01 at
+once (0.3 alone was the fallback, and C = 1 moved too little to expect it to
+qualify), same seed, rounds, control and 90% thresholds, on the GPU. The
+largest qualifying C is JS2e's. If none qualifies, JS2e does not launch as
+specified and goes back to Sash.
 
 ⚠ One seed, scripted soldiers: this picks a setting that does not stop
 learning. It says nothing about whether the anchor stops the collapse.
