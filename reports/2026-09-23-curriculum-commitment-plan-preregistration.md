@@ -3282,7 +3282,7 @@ planner paid for coverage. The best checkpoint read ≥ 0.97 on 9/9 runs; the
 last one is not safe. The open failure is keeping it.
 
 <a id="amendment-35"></a>
-## Amendment 35 — written 2026-12-31 11:45, before launch: version A pre-registered (JS2p) — each side plays some of its games beside a slow copy of the other; on Sash's "And now test the version A"
+## Amendment 35 — written 2026-12-31 11:34, before launch: version A pre-registered (JS2p) — each side plays some of its games beside a slow copy of the other; on Sash's "And now test the version A"
 
 **1. The build.** `--partner-ema-decay d` (default 0.0: no partner, and a
 four-update digest bit-identical to the code before it). A running average of
