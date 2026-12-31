@@ -432,6 +432,7 @@ only that the policy is representable.
 | Round 12 CC2t / RB1 → RB2 | the committed objective's offset on the soldier's own token makes soldiers from scratch follow a frozen planner (AHEAD 3/3); the rotated-board start is dropped | [amendment 32](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-32) |
 | Round 13 JS2 / JS2a3 / JS2e (**joint, from scratch**) | **PASS 2/3 on the half-step (0.93 / 0.98 / 0.99) and 2/3 on A3 (1.00 / 1.00 / 0.93)**; the EMA anchor (C = 0.01) does not stop the collapse (0.00 / 0.99 / 0.29) | [amendment 34](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-34) |
 | Round 14 JS2p (a slow copy of the other side as partner in half the envs) | PASS 3/3 at the cap (0.95 / 0.95 / 1.00) and the critic held on 2/3, but one seed swung between 0.03 and 1.00 plan-only over its last 12k rounds | [amendment 36](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-36) |
+| Round 14b JS2h / JS2ph (a Huber loss on the planning critic, without / with the slow partner) | JS2h INCONCLUSIVE (PASS 3/3 at 1.00 / 1.00 / 0.97; critic 0.46–0.58), JS2ph YES (PASS 2/3 at 0.95 / 1.00 / 0.85; critic 0.51–0.64); no collapse in six runs, the critic still declines | [amendment 38](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-38) |
 
 **Standing rules from the ladder:**
 
