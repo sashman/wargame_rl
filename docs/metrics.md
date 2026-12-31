@@ -183,7 +183,9 @@ masked distributions, against the run's starting weights, over the update's
 policy rows, and the coefficient the term was weighted by (adaptive under
 `--kl-ref-target`). Both read 0.0 on a run without the anchor. Under `--kl-ref-scope commitment` the drift is the commitment head's alone, averaged over the update's commitment rows (nats per commitment decision), and the members are unanchored. Read
 `kl_ref` beside `train/approx_kl_cumulative`: the first is drift from the
-start, the second the sum of per-update steps.
+start, the second the sum of per-update steps. Under `--kl-ref-ema-decay` the
+reference is a running average of the run's own weights, so `kl_ref` is the
+drift from that average.
 
 ### Baselines and the scoreboard
 

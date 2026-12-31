@@ -2967,3 +2967,316 @@ removes the attention step, and `plan_following` already pays the step
 along it. RB1 READS on one seed of three (the rotated board's odds on A3:
 FH3 1/3, LR1 2/3, and the half-step is harder); RB2 PASSES on the seed
 that read and stays near CC2 on the others.
+
+<a id="amendment-32"></a>
+## Amendment 32 — written 2026-10-13 22:15: round 12 read (CC2t SUPPORTED — the offset on the token makes soldiers from scratch follow a frozen planner on 3/3; RB2 SUPPORTED on 2/3), and round 13 pre-registered — planner and soldiers learned together from scratch with the offset on (JS1 / JS2), and the first step of a plan-following curriculum, soldiers paid to follow a RANDOM plan (RP1); on Sash's "the full from-scratch joint run" and Sash's curriculum proposal
+
+**0. Round 12, read** (code `a82c2d2`, n=100, seeds 700000+, greedy;
+comments on [#445](https://github.com/sashman/wargame_rl/issues/445#issuecomment-6151670842)
+and [#446](https://github.com/sashman/wargame_rl/issues/446#issuecomment-6151671198)).
+- **CC2t: PASS 1/3, AHEAD of CC2 3/3 → SUPPORTED.** Split row at 40,960 /
+  81,920 / **cap** / peak: s1 1.00 / 1.00 / **1.00** / 1.00 (`mark` 0.88),
+  s2 0.99 / 1.00 / **0.92** / 1.00 (0.83), s3 0.94 / 0.99 / **1.00** / 0.99
+  (0.93, PASS); CC2 0.31 / 0.00 / 0.00. Turns 6.97–7.39 (the bar's soldiers
+  under the same planners 6.54–6.84).
+- **RB1: READS 0/3** (rotated success at the cap 0.36 / 0.23 / 0.00, two
+  seeds still climbing; zero-shot split row 0.79 / 0.63 / 0.00). **RB2:
+  PASS 0/3, AHEAD of CC2 2/3 → SUPPORTED** (split 0.99 / 0.87 / 0.00; s3
+  never read the plan on the rotated board and parks as CC2 did).
+- ⚠ **The `mark` ≥ 0.90 clause is mis-calibrated on this board**: the
+  bar's own soldiers under PC's planners read `mark` 0.87 / 0.91 / 0.86 on
+  the plan-only row. Two of CC2t's three misses are on that clause, not on
+  success. From this amendment `mark` is a readout, not a criterion.
+- **What it settles:** soldiers trained from scratch learn to follow a
+  fixed good plan once the direction to their objective is on their own
+  token — the soldiers' half of the from-scratch failure was how the plan
+  reached them. The rotated-board start is dropped (it depends on the same
+  seed lottery).
+
+**1. One build and two configs.** The build: `commitments.assignment:
+random` (default untouched), the environment dealing the objectives to the
+units at random at deployment — shuffled, one each while they last, the
+spare sixth squad drawing uniformly — retired as under `greedy`; pinned by
+`test_random_assignment_deals_distinct_objectives_and_varies_by_seed`.
+Every other writer is byte-identical (the draw is taken only under
+`random`). The configs: `a5_points_head_pf_vp_to.yaml`:
+`a5_points_head_pf_vp.yaml` (CM15s's) plus
+`commitments.observe_target_offset: true`. JS2 uses the existing
+`a5_points_head_pf_pcm_to.yaml` (CC2t's: the planner paid
+`objective_coverage` 0.3 + `commitment_coverage` 0.3 + the 5.0 success
+bonus, the soldiers' stream identical). And
+`a5_points_random_pf_to.yaml`: RB1's rotated half-step
+(`a5_points_legible_pf.yaml` — success only when every squad is on ITS
+objective, the soldiers paid their stream and nothing else) with the
+random writer and the offset on. **The bar, measured first** (n=100, seeds
+700000+): `squad_march_committed` **0.99** in 7.57 turns, held 4.88; plain
+`squad_march_take` **0.00** (held 5.00). A 256-round smoke on the JS1
+config ran clean.
+
+**Why RP1** (Sash's curriculum, 2026-10-13): step 1, the soldiers paid only
+to follow a plan drawn at random; step 2, the planner's reward added on top.
+Under a frozen planner (CC2) or the rotated writer (RB1, FH3) the plan is a
+function of the board, and a soldier could earn by a walk that reads only
+positions — the nearest objective, which most seeds found first. Under a
+random plan no such walk agrees with the plan more than about one time in
+five, and the soldiers it makes are the ones a from-scratch planner needs:
+an untrained planner writes near-random plans. Step 2 — the planner learned
+on top of RP1's soldiers, the soldiers' pay left as it is (CM14 and CM15
+kept following under a training planner on every live seed) — is
+pre-registered once RP1 is read.
+
+**2. The arms.** Three seeds each (nine runs at once), 122,880 rounds, every weight from
+scratch (no `--warm-start-from`, no `--frozen-planner`, no `--members`),
+`--num-rollout-envs 4 --rollout-rounds 32 --ent-coef 0.003
+--eval-every-rounds 512 --checkpoint-every-rounds 512`, no anchor, Wandb
+group `curriculum-cm-joint`, code at this amendment's commit.
+
+| arm | the planner paid | config | comparator by name |
+|---|---|---|---|
+| **JS1** | VP (cap off) + the forgone-VP bonus | `a5_points_head_pf_vp_to.yaml` | CM15s same seed, cap 0.00 ×3 — one change (the offset), ⚠ unpaired (the token is wider) |
+| **RP1** | none (no planner; the plan is random) | `a5_points_random_pf_to.yaml` | the bar 0.99; RB1 same seed (rotated, no offset: 0.36 / 0.23 / 0.00) — ⚠ two changes |
+| **JS2** | coverage + plan coverage + 5.0 (PC's) | `a5_points_head_pf_pcm_to.yaml` | JS1 same seed — **paired** (same width, same seed, same init), one change (the planner's reward); CM15s as the floor |
+
+Why both: from scratch with the bar's soldiers PC's planner reward passed
+3/3 and VP alone 2/3 (amendment 29), and the record has never run PC's
+planner reward jointly from scratch; the pair says whether the planner's
+reward matters once the soldiers can follow.
+
+**3. Readouts.** n=100, seeds 700000+, greedy, at 40,960 / 81,920 /
+122,880 and the in-run peak (amendment 30's rule).
+- `just measure-plan`: the as-trained row (the verdict) and the plan-only
+  row (the run's planner with the bar's soldiers — is the planner's half
+  learned?), with turns, held, `mark`, leave, first-plan coverage and
+  re-commits before arrival.
+- The split row under PC sN's frozen planner (`pm-00122880.pt`) at the
+  cap — are the soldiers' half learned, against CC2t's 1.00 / 0.92 / 1.00?
+- `just measure-commitment-ablation` at the cap (blank plan ≤ 0.05 = the
+  soldiers follow), and arrival at a non-nearest committed objective.
+- RP1: success, held and turns on its own config; at the cap its
+  ZERO-SHOT split row under PC sN's frozen planner on
+  `a5_points_head_pf_pcm_to.yaml` (against CC2t's trained 1.00 / 0.92 /
+  1.00) and the blank-plan ablation on its own config.
+- Planning EV and planning return by quarter (the collapse: EV < 0 in the
+  last quarter). No relaunch rule; a collapse is reported, not acted on.
+
+**4. Criteria, per seed at 122,880 as trained.**
+- **JS1:** PASS = success ≥ 0.95. AHEAD of CM15s's same seed when success
+  exceeds 0.00 by two binomial SE of the arm's own read (≥ 0.05 at n=100).
+  **Does the offset make the whole system learnable from scratch on the
+  half-step?** YES if PASS on ≥ 2/3; SUPPORTED if AHEAD on ≥ 2/3 without
+  PASS; NULL otherwise.
+- **JS2:** the same letters against CM15s; and against JS1's same seed
+  AHEAD / BEHIND by two binomial SE of the difference, else LEVEL. The
+  planner's reward for the next round is JS2's if AHEAD on ≥ 2/3, JS1's
+  otherwise.
+- **RP1:** FOLLOWS = success ≥ 0.85 on its own config (the rotated
+  board's legibility mark; the bar 0.99). **Does a random plan teach
+  soldiers from scratch to follow any plan?** YES if FOLLOWS on ≥ 2/3.
+  Every seed seeds step 2 whatever it reads.
+- If either joint arm says YES, the half-step is closed from scratch and the next
+  rung (A5, eight squads and six objectives) is pre-registered then; if
+  both are NULL, the split and plan-only rows name the half that failed
+  before any further arm is proposed.
+
+**Expectation (a guess).** The soldiers learn to follow on most seeds (as
+CC2t did), and the planner, now paid by soldiers who deliver, learns as PC
+and PV did with the bar's: JS2 PASS on 2/3, JS1 PASS on 1–2/3, RP1 FOLLOWS on 3/3, and one
+planner collapse in six runs (the joint collapse has hit one seed in three
+on every warm-started joint arm).
+
+<a id="amendment-33"></a>
+
+## Amendment 33 — written 2026-12-30 21:28: round 13 revised before any run — JS1 and RP1 held; JS2 kept; two arms added, an anchor to a running average of the planner's own weights (JS2e) and JS2's recipe on A3 (JS2a3); on Sash's "I agree with the plan ... let us try B first"
+
+**0. Why the round changed.** No arm of amendment 32 had been launched.
+Round 12 fixed the soldiers' half; the known remaining failure is the joint
+planner's late collapse (about one seed in three on the warm-started joint
+arms), and amendment 32 held nothing against it. The fixed anchor on the
+commitment head is the one lever that stopped it (CM11, amendment 24), and it
+anchors to the run's STARTING weights, which a run from scratch cannot use.
+Sash proposed something like HAPPO, where each side learns against a partner
+that moves slowly, with an EMA. Two versions were put to Sash: (A) play half
+the games with an EMA copy of the partner, (B) anchor the live planner to its
+own EMA. Sash had A in mind and chose B first, as the simpler. **A is the next
+arm if B fails.**
+
+**1. The build** (`f78cc4f`). `--kl-ref-ema-decay d` (default 0.0: the fixed
+reference, every recorded run unchanged). After each update the reference
+becomes `d * reference + (1 - d) * network`. d = 0.98 averages over about 50
+updates, 6,400 rounds at 128 per update. The average is saved in the
+checkpoint, so a resume keeps it. One PPO loss and one Adam as before.
+⚠ Balance: the anchor adds a planner-side term to the shared encoder's
+gradient, and nothing to the soldiers'. ⚠ It does not stop the soldiers'
+updates moving the encoder under the planner's critic, and a slow enough
+collapse drags the average with it.
+
+**2. The coefficient, chosen by a rule written before the pilots were read.**
+CM11's coefficient (2.5–17) held a planner that was already good; from scratch,
+the same stiffness against a 50-update average could stop it learning. Pilots:
+JS2e's config with the bar's soldiers (`--members squad_march_committed`), seed
+1, 10,240 rounds, CPU, not on Wandb, coefficients 0 / 1 / 3 / 10, fixed (no
+adaptive target: the controller escalated in rounds 7 and 8). **Rule: the
+largest coefficient whose mean planning return AND mean commitment coverage
+over rounds 7,680–10,240 are both at least 90% of the coefficient-0 pilot's.**
+If none qualifies, 0.3 is piloted the same way.
+
+**First pilots (read 2026-12-30 22:29, the anchored ones at 8,704–9,216 of
+10,240 rounds): none qualifies.**
+
+| C | planning return, by 2,560 rounds | commitment coverage | commitment entropy, last |
+|---|---|---|---|
+| 0 | 1.87 / 2.54 / 3.22 / **3.31** | 0.22 / 0.25 / 0.27 / **0.278** | 0.76 |
+| 1 | 1.74 / 1.78 / 1.80 / 1.82 | 0.22 / 0.22 / 0.22 / 0.222 | 1.67 |
+| 3 | 1.74 / 1.74 / 1.75 / 1.74 | 0.22 / 0.22 / 0.22 / 0.214 | 1.68 |
+| 10 | 1.71 / 1.74 / 1.74 / 1.73 | 0.21 / 0.22 / 0.22 / 0.215 | 1.69 |
+
+The planner stays near uniform: a penalty against a 50-update average caps the
+speed of learning, and at C ≥ 1 the cap is far under what the reward asks.
+**Rule widened before any of these were run:** C = 0.3 / 0.1 / 0.03 / 0.01 at
+once (0.3 alone was the fallback, and C = 1 moved too little to expect it to
+qualify), same seed, rounds, control and 90% thresholds, on the GPU. The
+largest qualifying C is JS2e's. If none qualifies, JS2e does not launch as
+specified and goes back to Sash.
+
+**Second pilots (read 23:14, all at 10,240 rounds): C = 0.01.** Thresholds:
+return ≥ 2.98, coverage ≥ 0.250.
+
+| C | planning return, by 2,560 rounds | coverage, last | entropy, last | drift from the average, last (nats) |
+|---|---|---|---|---|
+| 0.3 | 1.80 / 1.82 / 1.90 / 1.99 | 0.231 | 1.62 | 0.04 |
+| 0.1 | 1.79 / 1.91 / 2.11 / 2.25 | 0.242 | 1.43 | 0.16 |
+| 0.03 | 1.89 / 1.97 / 2.18 / 2.62 | 0.260 | 1.23 | 0.39 |
+| **0.01** | 1.95 / 2.92 / 3.15 / **3.02** | **0.276** | 0.74 | 0.61 |
+
+⚠ **Written before JS2e launched: C = 0.01 is probably too weak to stop a
+collapse.** It qualifies narrowly (3.02 against 2.98), and it lets the planner
+sit 0.6 nats from its own average, where CM11 held 0.03 nats at 2.5–17. The
+pilots show the trade directly: whatever slows a collapse slows learning too.
+The expectation for JS2e is therefore LEVEL with JS2, collapses included; a
+null here speaks about this strength and averaging window, not about slowing the
+PARTNER (version A).
+
+⚠ One seed, scripted soldiers: this picks a setting that does not stop
+learning. It says nothing about whether the anchor stops the collapse.
+
+**3. The arms.** Three seeds each, 122,880 rounds, every weight from scratch,
+`--num-rollout-envs 4 --rollout-rounds 32 --ent-coef 0.003 --eval-every-rounds
+512 --checkpoint-every-rounds 512`, recordings on, Wandb group
+`curriculum-cm-joint`. Launched as GPU memory frees, so seeds may start at
+different times.
+
+| arm | what | config | comparator by name |
+|---|---|---|---|
+| **JS2** (#449) | amendment 32's, unchanged | `a5_points_head_pf_pcm_to.yaml` | CM15s same seed, 0.00 ×3 (⚠ unpaired) |
+| **JS2e** ([#452](https://github.com/sashman/wargame_rl/issues/452)) | JS2 + `--kl-ref-scope commitment --kl-ref-ema-decay 0.98 --kl-ref-coef 0.01` | the same | JS2 same seed — **paired**, one change |
+| **JS2a3** ([#453](https://github.com/sashman/wargame_rl/issues/453)) | JS2's recipe on A3's board | `a3_head_pf_pcm_to.yaml` | CM6 same seed, joint from scratch on A3, 0.00 / 0.88 / 0.94 at the cap (⚠ unpaired, reward and token both differ); A3 with no planner 0.70 / 0.80 / 0.77 |
+
+The A3 bar, measured first (n=100, seeds 700000+): `squad_march_take` and
+`squad_march_committed` both **1.000** in 5.28 turns, held 4.00.
+**Held:** JS1 (#448), since which planner reward is better matters less than
+whether joint training holds; RP1 (#450), the fallback if the split row shows
+the soldiers' half is what failed.
+
+**4. Readouts.** Amendment 32's (as-trained, plan-only, split under PC sN's
+planner on the half-step, blank-plan ablation, planning EV and return by
+quarter), at 40,960 / 81,920 / 122,880 and the in-run peak, n=100, seeds
+700000+, greedy. For JS2e also `kl_ref` by quarter. Two words are kept apart in
+every table: **learned** = the in-run-peak checkpoint reads ≥ 0.95 on the
+held-out seeds; **kept** = the cap does. A **collapse** = the plan-only row at
+the cap at least 0.20 below the same seed's plan-only row at its peak.
+
+**5. Criteria, per seed as trained at 122,880.**
+- **JS2:** PASS = success ≥ 0.95; AHEAD of CM15s = ≥ 0.05. **Does the system
+  learn the half-step from scratch?** YES if PASS ≥ 2/3; SUPPORTED if AHEAD
+  ≥ 2/3; NULL otherwise.
+- **JS2e:** the same letters, and AHEAD / BEHIND JS2's same seed by two
+  binomial SE of the difference, else LEVEL. **Does the EMA anchor stop the
+  collapse?** Only answerable if JS2 collapses on at least one seed: YES if
+  JS2e collapses on none of three and is BEHIND on none; NO if it collapses on
+  any. If JS2 does not collapse, UNTESTED, and the anchor's cost is what is
+  read. ⚠ At a one-in-three rate, three clean seeds happen by luck 30% of the
+  time: a YES here is a reason to run more seeds, not a settled result.
+- **JS2a3:** PASS ≥ 0.95. **Does the same recipe learn an easier rung?** YES if
+  PASS ≥ 2/3.
+- **Next step:** JS2e collapses → version A. The split row fails on ≥ 2/3 →
+  RP1. JS2 or JS2e says YES and JS2a3 says YES → A5.
+
+**Expectation (a guess).** JS2 PASS on 1–2/3 with one collapse; JS2e no
+collapse, slower to its peak; JS2a3 PASS on 2–3/3.
+
+<a id="amendment-34"></a>
+## Amendment 34 — written 2026-12-31 06:00: round 13 read — planner and soldiers learned together FROM SCRATCH pass the half-step (JS2 PASS 2/3) and A3 (JS2a3 PASS 2/3); the EMA anchor does not stop the late collapse (JS2e collapses on 2/3)
+
+JS2 (#449), JS2a3 (#453), JS2e (#452): three seeds each, 122,880 rounds, 128
+rounds per update, every weight from scratch, GPU, trained on `07168b9`
+(amendment 33). Read n=100, seeds 700000+, greedy, no decode, no opponent
+that moves. In-run peak = the centre of the best five-evaluation window of
+`eval/objectives_held`, ties to fewer turns. Wandb JS2 vly8ds87 / ljflzz9t /
+9yx511nn, JS2a3 9gpa8bkx / 6ugygm0w / hifww3pr, JS2e 1uy7hkj5 / frq2vt67 /
+sre32fwi.
+
+**As trained**, success per seed:
+
+| arm | 40,960 | 81,920 | **cap** | peak (checkpoint) | turns at the cap (bar) | comparator at the cap |
+|---|---|---|---|---|---|---|
+| **JS2** half-step | 0.98 / 0.97 / 0.98 | 1.00 / 0.98 / 0.99 | **0.93 / 0.98 / 0.99** | 1.00 / 1.00 / 1.00 (83,968 / 98,304 / 79,872) | 7.52 / 7.18 / 7.87 (6.71) | CM15s 0.00 / 0.00 / 0.00 |
+| **JS2e** half-step, EMA anchor C = 0.01 | 0.99 / 0.29 / 0.96 | 0.91 / 0.99 / 0.92 | **0.00 / 0.99 / 0.29** | 0.97 / 1.00 / 1.00 (83,456 / 87,040 / 37,376) | 10.00 / 7.85 / 9.76 (6.71) | JS2 same seed |
+| **JS2a3** A3 | 0.82 / 0.91 / 0.91 | 0.97 / 1.00 / 0.90 | **1.00 / 1.00 / 0.93** | 0.99 / 1.00 / 0.99 (100,352 / 85,504 / 114,688) | 5.17 / 5.41 / 5.47 (5.28) | CM6 0.00 / 0.88 / 0.94 |
+
+**The planner's half and the soldiers' half at the cap:**
+
+| arm | plan-only at the peak | plan-only at the cap | split (PC sN plans, this arm walks) at the cap |
+|---|---|---|---|
+| JS2 | 1.00 / 1.00 / 1.00 | 0.97 / 0.98 / 0.98 | **1.00 / 1.00 / 1.00** |
+| JS2e | 0.99 / 1.00 / 1.00 | **0.00** / 1.00 / **0.47** | **0.00** / 1.00 / 1.00 |
+| JS2a3 | 1.00 / 0.99 / 1.00 | 1.00 / 1.00 / 0.96 | not run (half-step only) |
+
+**Verdicts on the letters.**
+- **JS2: PASS 2/3 (s2, s3), AHEAD of CM15s 3/3 → "does the system learn the
+  half-step from scratch?" YES.** Learned 3/3, kept 2/3, no collapse.
+- **JS2a3: PASS 2/3 (s1, s2) → "does the same recipe learn an easier rung?"
+  YES.** Learned 3/3, kept 2/3 (s3 0.93), no collapse.
+- **JS2e: PASS 1/3; BEHIND JS2 on s1 and s3, LEVEL on s2. Collapsed on s1 and
+  s3.** On the letter the anchor question is UNTESTED, because JS2 did not
+  collapse; but the clause that needed no JS2 collapse is met: *JS2e collapses
+  → version A*. This anchor, at this strength, does not prevent a collapse.
+  ⚠ It is NOT shown to cause one: 2/3 against 0/3 is within luck (Fisher
+  p = 0.4).
+- **RP1 is not triggered**: JS2's split row passes on 3/3.
+
+**The collapse is still in the recipe, and JS2 stopped before it.** By eighth
+of the run (15,360 rounds), first / fifth / seventh / last:
+
+| run | planning explained variance | planning advantage sd | total loss, last |
+|---|---|---|---|
+| JS2 s1 | 0.94 / 0.74 / 0.41 / 0.43 | 0.17 / 0.47 / 0.94 / 0.89 | 0.23 |
+| JS2 s2 | 0.95 / 0.63 / 0.40 / 0.33 | 0.16 / 0.59 / 0.99 / 1.12 | 0.39 |
+| JS2 s3 | 0.95 / 0.80 / 0.40 / 0.19 | 0.15 / 0.40 / 0.90 / 1.30 | 0.46 |
+| JS2e s1 (collapsed) | 0.94 / 0.49 / −0.09 / −0.32 | 0.18 / 0.82 / 3.27 / 7.24 | 14.72 |
+| JS2e s2 | 0.95 / 0.80 / 0.71 / 0.50 | 0.14 / 0.44 / 0.55 / 0.77 | 0.15 |
+| JS2e s3 (collapsed; last row to 121,728) | 0.91 / 0.49 / 0.30 / −0.07 | 0.22 / 0.82 / 1.10 / 2.48 | 1.75 |
+
+All six decline; the two that collapsed are further along. Held stayed ≥ 4.9
+of 5 in training until the critic was at zero, so `held` is a late alarm and
+the planning explained variance an early one. JS2e s1's mean planning return
+is −0.46 in the last eighth although no planner reward can be negative: the
+critic's own estimates are in the target (as amendment 28 noted for CM15).
+`kl_ref` stayed 0.22–0.44 nats per decision, ten times CM11's 0.03.
+
+**A candidate amplifier, read in the code and NOT tested.** The planning value
+loss is an unbounded squared error summed with every other term, then ONE clip
+at 0.5 covers the whole network (`ppo_update`). More than 99.99% of the nine
+runs' minibatches were clipped. On JS2e s1 the pre-clip norm went from about 3 to 55 in the
+last eighth, with the planner's critic nearly all of the loss: the soldiers'
+gradient is then a sliver of each step. It fits s1's split row, 0.00, where the
+soldiers were lost as well. It would explain how a bad critic wrecks the rest,
+not why the critic goes bad first.
+
+⚠ The blank-plan ablation blanks the marked-target relation only; the target
+offset on the soldier's token (`observe_target_offset`) stays. Its small effect
+on JS2 and JS2a3 is not evidence that the soldiers ignore the plan.
+
+**What rule it leaves.** Planner and soldiers can be learned together from
+scratch, with the committed objective's offset on the soldier's token and the
+planner paid for coverage. The best checkpoint read ≥ 0.97 on 9/9 runs; the
+last one is not safe. The open failure is keeping it.

@@ -1,0 +1,60 @@
+# #384, amendment 33 (2026-12-30): JS2's recipe one rung down. A3's scenario (four
+# squads, four objectives, eight rounds; `a3_head_rf_pc.yaml`'s board) with the
+# reward phase, the commitment writer and the target offset of
+# `a5_points_head_pf_pcm_to.yaml`, byte for byte. Arm JS2a3: does the one system
+# that has to learn every rung also learn an easier one from scratch?
+config_name: curriculum_a3_head_pf_pcm_to
+number_of_wargame_models: 12
+number_of_opponent_models: 0
+number_of_objectives: 4
+objective_radius_size: 4
+board_width: 60
+board_height: 44
+max_groups: 4
+number_of_battle_rounds: 8
+deployment_zone: [4, 4, 10, 40]
+opponent_deployment_zone: [50, 16, 56, 28]
+models:
+  - &sq_0 { group_id: 0 }
+  - *sq_0
+  - *sq_0
+  - &sq_1 { group_id: 1 }
+  - *sq_1
+  - *sq_1
+  - &sq_2 { group_id: 2 }
+  - *sq_2
+  - *sq_2
+  - &sq_3 { group_id: 3 }
+  - *sq_3
+  - *sq_3
+objectives:
+  - { x: 35, y: 8 }
+  - { x: 35, y: 17 }
+  - { x: 35, y: 27 }
+  - { x: 35, y: 36 }
+reward_phases:
+  - name: arrive
+    terminate_on_success: true
+    terminal_success_bonus: 5.0
+    terminal_member_success_bonus: 0.5
+    reward_calculators:
+      - type: plan_following
+        weight: 0.5
+        params:
+          max_move_distance: 6.0
+      - type: group_cohesion
+        weight: 0.3
+        params: { group_max_distance: 6.0, violation_penalty: -0.05 }
+      - type: objective_coverage
+        weight: 0.3
+      - type: commitment_coverage
+        weight: 0.3
+    success_criteria:
+      type: all_objectives_occupied
+      params: {}
+observe_objective_control: true
+coherency:
+  enforce_at_deployment: true
+commitments:
+  assignment: head
+  observe_target_offset: true

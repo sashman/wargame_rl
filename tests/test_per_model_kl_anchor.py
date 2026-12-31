@@ -9,19 +9,28 @@ one update, on the CPU.
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 
+import pytest
 import torch
+from pydantic import ValidationError
 
 from tests.per_model_seats import small_config
 from wargame_rl.wargame.envs.per_model.env import PerModelEnv
 from wargame_rl.wargame.envs.per_model.reward_timing import PerStepReward
 from wargame_rl.wargame.model.per_model.agent import SetAgent
+from wargame_rl.wargame.model.per_model.checkpoint import (
+    TrainingState,
+    load_training_state,
+    save_checkpoint,
+)
 from wargame_rl.wargame.model.per_model.net import SetNetwork, SetNetworkConfig
 from wargame_rl.wargame.model.per_model.ppo import (
     KL_COEF_MAX,
     KL_COEF_MIN,
     PerModelPPOConfig,
     adapt_kl_coef,
+    advance_reference,
     collect_rollout,
     compute_gae,
     evaluate_transitions,
@@ -127,3 +136,63 @@ def test_the_anchor_holds_the_policy_nearer_its_start() -> None:
     assert _drift(anchored, reference, rollout) < _drift(plain, reference, rollout)
     assert stats.kl_ref_coef == 50.0
     assert stats.kl_ref >= 0.0
+
+
+def test_a_moving_reference_follows_the_network_and_a_fixed_one_does_not() -> None:
+    # Arrange: a reference and a network one unit away in every weight.
+    network, *_ = _rollout(5)
+    start = copy.deepcopy(network)
+    with torch.no_grad():
+        for parameter in network.parameters():
+            parameter.add_(1.0)
+    fixed, moving = copy.deepcopy(start), copy.deepcopy(start)
+    # Act: two updates' worth of averaging, and the default.
+    advance_reference(fixed, network, 0.0)
+    for _ in range(2):
+        advance_reference(moving, network, 0.9)
+    # Assert: 1 - 0.9^2 of the way there; the network itself is untouched.
+    for origin, still, moved, live in zip(
+        start.parameters(),
+        fixed.parameters(),
+        moving.parameters(),
+        network.parameters(),
+    ):
+        assert torch.equal(still, origin)
+        torch.testing.assert_close(moved - origin, torch.full_like(origin, 0.19))
+        torch.testing.assert_close(live - origin, torch.ones_like(origin))
+
+
+def test_the_ema_anchor_needs_a_coefficient() -> None:
+    with pytest.raises(ValidationError, match="kl_ref_coef"):
+        PerModelPPOConfig(kl_ref_ema_decay=0.98)
+    assert PerModelPPOConfig(kl_ref_ema_decay=0.98, kl_ref_coef=1.0)
+
+
+def test_the_moving_reference_survives_a_checkpoint(tmp_path: Path) -> None:
+    """A resume must anchor to the average, not to the weights it resumes."""
+    network, _, _, _, config = _rollout(6)
+    reference = copy.deepcopy(network)
+    with torch.no_grad():
+        for parameter in reference.parameters():
+            parameter.mul_(0.5)
+    path = tmp_path / "last.pt"
+    save_checkpoint(
+        path,
+        network,
+        ppo_config=config,
+        env_config={},
+        rounds=1,
+        seed=0,
+        revision="test",
+        training_state=TrainingState(
+            optimizer_state={},
+            generator_state=torch.Generator().get_state(),
+            declarations_seen=0,
+            approx_kl_cumulative=0.0,
+            kl_reference_state=reference.state_dict(),
+        ),
+    )
+    restored = load_training_state(path).kl_reference_state
+    assert restored is not None
+    for key, value in reference.state_dict().items():
+        assert torch.equal(restored[key], value)

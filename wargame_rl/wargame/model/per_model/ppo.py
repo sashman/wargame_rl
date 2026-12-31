@@ -90,6 +90,12 @@ class PerModelPPOConfig(BaseModel):
     # shared encoder under the commitment head and the drift could not fall
     # below the band, and a ceiling two orders lower stops that.
     kl_ref_coef_max: float = Field(default=1e4, gt=0.0)
+    # A MOVING reference (#384, amendment 33): after every update the
+    # reference becomes `decay * reference + (1 - decay) * network`, so the
+    # anchor slows the policy without tying it to its starting weights -- the
+    # only anchor a run from scratch can use. 0.0 keeps the reference fixed,
+    # every recorded run; 0.98 averages over about 50 updates.
+    kl_ref_ema_decay: float = Field(default=0.0, ge=0.0, lt=1.0)
     # The planning stream (#384 D6): the discount per commitment step (one
     # per turn per unit, so near one) and the planning value head's weight.
     # Read only when a rollout carries commitment decisions.
@@ -132,6 +138,8 @@ class PerModelPPOConfig(BaseModel):
     def _check_budgets(self) -> PerModelPPOConfig:
         if self.selector_ent_coef is not None and self.selector_ent_coef < 0:
             raise ValueError("selector_ent_coef must be non-negative")
+        if self.kl_ref_ema_decay > 0.0 and self.kl_ref_coef <= 0.0:
+            raise ValueError("kl_ref_ema_decay needs an anchor: set kl_ref_coef > 0")
         return self
 
     @property
@@ -163,6 +171,21 @@ def adapt_kl_coef(
     if measured_drift > target * 1.5:
         return min(coef * 2.0, KL_COEF_MAX, coef_max)
     return coef
+
+
+@torch.no_grad()
+def advance_reference(reference: SetNetwork, network: SetNetwork, decay: float) -> None:
+    """Move the anchor's reference one update towards `network` in place:
+    `decay * reference + (1 - decay) * network`. A no-op at `decay == 0.0`,
+    the fixed reference."""
+    if decay <= 0.0:
+        return
+    current = network.state_dict()
+    for key, value in reference.state_dict().items():
+        if value.is_floating_point():
+            value.lerp_(current[key].to(value.dtype), 1.0 - decay)
+        else:
+            value.copy_(current[key])
 
 
 def affinity_cpu_count() -> int:
@@ -1238,6 +1261,8 @@ __all__ = [
     "StepKind",
     "Transition",
     "UpdateStats",
+    "adapt_kl_coef",
+    "advance_reference",
     "affinity_cpu_count",
     "auto_num_rollout_envs",
     "check_trainable",

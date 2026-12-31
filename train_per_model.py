@@ -108,6 +108,7 @@ from wargame_rl.wargame.model.per_model.ppo import (
     RolloutEntropy,
     UpdateStats,
     adapt_kl_coef,
+    advance_reference,
     affinity_cpu_count,
     auto_num_rollout_envs,
     check_trainable,
@@ -148,6 +149,7 @@ _PPO_KNOBS = (
     "kl_ref_target",
     "kl_ref_scope",
     "kl_ref_coef_max",
+    "kl_ref_ema_decay",
     "credit",
     "planning_credit",
     "members",
@@ -504,6 +506,13 @@ def train(
         help="What the anchor holds: `members` (the selector and the members' "
         "heads, the default) or `commitment` (the planner's head alone).",
     ),
+    kl_ref_ema_decay: float | None = typer.Option(
+        None,
+        "--kl-ref-ema-decay",
+        help="Anchor to a running average of the run's own weights instead of "
+        "its starting ones: the share of the reference kept per update (0.98 "
+        "averages over about 50 updates). 0 keeps the reference fixed.",
+    ),
     credit: str | None = typer.Option(
         None,
         "--credit",
@@ -674,6 +683,7 @@ def train(
         "kl_ref_target": resolve_optional_float(kl_ref_target),
         "kl_ref_scope": resolve_optional_str(kl_ref_scope),
         "kl_ref_coef_max": resolve_optional_float(kl_ref_coef_max),
+        "kl_ref_ema_decay": resolve_optional_float(kl_ref_ema_decay),
         "credit": Credit(credit) if resolve_optional_str(credit) else None,
         "planning_credit": (
             PlanningCredit(planning_credit)
@@ -888,13 +898,22 @@ def train(
     reference: SetNetwork | None = None
     kl_ref_coef_now = ppo_config.kl_ref_coef
     if ppo_config.kl_ref_coef > 0.0:
-        reference = _kl_reference(network, resume, expected_head, resolved_device)
+        reference = _kl_reference(
+            network,
+            resume,
+            expected_head,
+            resolved_device,
+            moving=ppo_config.kl_ref_ema_decay > 0.0,
+        )
         if resume is not None and resume.state.kl_ref_coef > 0.0:
             kl_ref_coef_now = resume.state.kl_ref_coef
         logger.info(
-            "KL anchor attached: coef {} target {} nats per decision",
+            "KL anchor attached: coef {} target {} nats per decision, scope {}, "
+            "reference EMA decay {}",
             kl_ref_coef_now,
             ppo_config.kl_ref_target,
+            ppo_config.kl_ref_scope,
+            ppo_config.kl_ref_ema_decay,
         )
 
     base_name = f"per-model-{Path(config_path).stem}"
@@ -1022,6 +1041,8 @@ def train(
                 planning_returns=planning_returns,
                 planning_advantages=planning_advantages,
             )
+            if reference is not None:
+                advance_reference(reference, network, ppo_config.kl_ref_ema_decay)
             kl_ref_coef_now = adapt_kl_coef(
                 kl_ref_coef_now,
                 stats.kl_ref,
@@ -1118,6 +1139,11 @@ def train(
                     declarations_seen=declarations_seen,
                     approx_kl_cumulative=approx_kl_cumulative,
                     kl_ref_coef=kl_ref_coef_now if reference is not None else 0.0,
+                    kl_reference_state=(
+                        reference.state_dict()
+                        if reference is not None and ppo_config.kl_ref_ema_decay > 0.0
+                        else None
+                    ),
                 )
                 for name in (periodic_checkpoint_name(rounds_done), LAST_CHECKPOINT):
                     save_checkpoint(
@@ -1398,15 +1424,27 @@ def _kl_reference(
     resume: ResumePoint | None,
     expected_head: int,
     device: torch.device,
+    *,
+    moving: bool = False,
 ) -> SetNetwork:
     """The frozen network the KL anchor measures drift against: the run's
     STARTING weights. On a fresh run that is a copy of `network` as built
     (the warm-start weights, or the fresh init); on a resume it is reloaded
     from the run's `warm_started_from` checkpoint, because the resumed
     weights have already moved and anchoring to them would let the drift
-    ratchet forward with every resume."""
+    ratchet forward with every resume. A MOVING reference (`moving`, the EMA
+    anchor) starts the same way and resumes from the average the checkpoint
+    carries."""
     if resume is None:
         reference = copy.deepcopy(network)
+    elif moving:
+        if resume.state.kl_reference_state is None:
+            raise ValueError(
+                f"{resume.checkpoint} resumes an EMA-anchored run but carries no "
+                "reference weights"
+            )
+        reference = copy.deepcopy(network)
+        reference.load_state_dict(resume.state.kl_reference_state)
     else:
         provenance_path = resume.checkpoint.parent / "provenance.json"
         warm = json.loads(provenance_path.read_text()).get("warm_started_from")

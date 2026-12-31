@@ -429,6 +429,8 @@ only that the policy is representable.
 | Round 9 CM14 / CM15 / CM15s | soldiers' exact success bonus works; VP alone is enough for a planner that plans; best peaks 1.00 / 1.00 / 0.98; from scratch NULL | [amendment 27](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-27) |
 | Round 10 PC / PV / CM16 | a planner learns from scratch when scripted soldiers deliver (PC 3/3, PV 2/3); a Monte-Carlo planning target does not stop the joint collapse | [amendment 29](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-29) |
 | Round 11 CC2 / CC3 (the curriculum) | FAIL: soldiers from scratch do not learn to walk a fixed good plan (CC2 0/6); joint 0/3, one planner collapsed | [amendment 31](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-31) |
+| Round 12 CC2t / RB1 → RB2 | the committed objective's offset on the soldier's own token makes soldiers from scratch follow a frozen planner (AHEAD 3/3); the rotated-board start is dropped | [amendment 32](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-32) |
+| Round 13 JS2 / JS2a3 / JS2e (**joint, from scratch**) | **PASS 2/3 on the half-step (0.93 / 0.98 / 0.99) and 2/3 on A3 (1.00 / 1.00 / 0.93)**; the EMA anchor (C = 0.01) does not stop the collapse (0.00 / 0.99 / 0.29) | [amendment 34](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-34) |
 
 **Standing rules from the ladder:**
 
@@ -446,13 +448,17 @@ only that the policy is representable.
   lifts a clone.** A rung passed from a clone is passed by the clone.
 - ⚠ **Do not run another reward-shape, discount, entropy or staying arm on the
   half-step from scratch** — seven are closed; the wall is the learning path.
-- ⚠ **A planner learns from scratch once the soldiers deliver; soldiers from
-  scratch walk to the nearest objective** (a reader is a seed lottery, ~1 in 3),
-  even under a fixed good plan (CC2). The soldiers' half is the from-scratch wall.
+- ⚠ **Joint from scratch needs `commitments.observe_target_offset: true`**: the
+  direction to the committed objective on the soldier's own token. Without it
+  soldiers from scratch walk to the nearest objective (CC2 0/6); with it they
+  follow the plan, and planner and soldiers learn together (JS2, JS2a3).
 - ⚠ **The joint planner's late collapse is an optimisation failure**: its critic
   fails first (explained variance → ≤ 0), only when soldiers train beside it;
-  the collapsed policy earns less. A Monte-Carlo target does not stop it; the
-  commitment-scoped anchor does (fix its coefficient).
+  the collapsed policy earns less. **Watch `train/planning/explained_variance`,
+  not `held`** (held stays ≥ 4.9 of 5 until the critic is at zero), and read the
+  in-run peak beside the cap. Neither a Monte-Carlo target nor an EMA anchor at
+  C = 0.01 stops it; the commitment-scoped anchor to a fixed good planner does
+  (fix its coefficient), and a run from scratch has none.
 - ⚠ **Check every stream's return under "finish" and "never finish"** before
   training a per-step term on a game that ends early, and turn the VP cap off
   (`mission.params.cap_enabled: false`) on any board with more than three
