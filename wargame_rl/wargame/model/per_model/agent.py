@@ -86,6 +86,15 @@ class StepDecision:
         return self.commit_column >= 0
 
 
+@dataclass(frozen=True)
+class CommitmentDraw:
+    """One network's commitment draw for a unit another decision opened."""
+
+    column: int = NO_DRAW
+    log_prob: float = 0.0
+    planning_value: float = 0.0
+
+
 class SetAgent:
     """Drives `PerModelEnv` seats with a `SetNetwork`."""
 
@@ -228,10 +237,22 @@ class SetAgent:
         *,
         generator: torch.Generator | None = None,
     ) -> list[int]:
+        """The columns of `draw_commitments`: all the frozen planner needs."""
+        draws = self.draw_commitments(envs, observations, models, generator=generator)
+        return [draw.column for draw in draws]
+
+    def draw_commitments(
+        self,
+        envs: Sequence[PerModelEnv],
+        observations: Sequence[PerModelObservation],
+        models: Sequence[int],
+        *,
+        generator: torch.Generator | None = None,
+    ) -> list[CommitmentDraw]:
         """This network's commitment draw for the unit of `models[row]` on each
-        env's pending open point (#384: the frozen planner), NO_DRAW where the
-        point offers that model no decision. Nothing else is decided here; the
-        executor's own decision supplies the unit and the declaration."""
+        env's pending open point (#384), an empty draw where the point offers
+        that model no decision. Nothing else is decided here; the executor's
+        own decision supplies the unit and the declaration."""
         if not (len(envs) == len(observations) == len(models)):
             raise ValueError("one observation and one model per env")
         tokens = [self.observe(env, obs) for env, obs in zip(envs, observations)]
@@ -242,7 +263,7 @@ class SetAgent:
             for row in range(len(envs))
         ]
         if not any(offers):
-            return [NO_DRAW] * len(envs)
+            return [CommitmentDraw()] * len(envs)
         device = self.network.device
         batch = collate(tokens, device=device)
         index = torch.tensor(
@@ -251,13 +272,16 @@ class SetAgent:
         with torch.no_grad():
             output = self.network(batch)
             commitments = self.network.commitment(output, batch, index)
-        columns = [NO_DRAW] * len(envs)
+        draws = [CommitmentDraw()] * len(envs)
         for row in range(len(envs)):
             if offers[row]:
-                columns[row], _ = _draw(
+                column, log_prob = _draw(
                     commitments.logits[row].float().cpu(), self.greedy, generator
                 )
-        return columns
+                draws[row] = CommitmentDraw(
+                    column, log_prob, float(commitments.planning_value[row].item())
+                )
+        return draws
 
     def replace_commitment(
         self, decision: StepDecision, seat: Seat, commit_column: int
@@ -279,6 +303,31 @@ class SetAgent:
             commit_column=NO_DRAW,
             commit_log_prob=0.0,
             planning_value=0.0,
+        )
+
+    def graft_commitment(
+        self, decision: StepDecision, seat: Seat, draw: CommitmentDraw
+    ) -> StepDecision:
+        """`decision`, played by another network, with THIS network's
+        commitment `draw` in its open action. The commitment row stays
+        trainable; the player's own policy row is dropped."""
+        played = replace(decision, column=NO_DRAW, log_prob=0.0)
+        if draw.column == NO_DRAW:
+            return played
+        action = self._decode(
+            decision.action.kind,
+            decision.tokens,
+            seat,
+            decision.model,
+            decision.column,
+            commit_column=draw.column,
+        )
+        return replace(
+            played,
+            action=action,
+            commit_column=draw.column,
+            commit_log_prob=draw.log_prob,
+            planning_value=draw.planning_value,
         )
 
     @staticmethod

@@ -116,6 +116,7 @@ from wargame_rl.wargame.model.per_model.ppo import (
     compute_gae,
     compute_planning_gae,
     device_max_rollout_envs,
+    partner_seats,
     ppo_update,
     rollout_entropy,
 )
@@ -154,6 +155,8 @@ _PPO_KNOBS = (
     "planning_credit",
     "members",
     "frozen_planner",
+    "partner_ema_decay",
+    "partner_share",
 )
 
 
@@ -544,6 +547,21 @@ def train(
         "optimiser) while this network learns the member heads under it. "
         "Needs `commitments.assignment: head`.",
     ),
+    partner_ema_decay: float | None = typer.Option(
+        None,
+        "--partner-ema-decay",
+        help="The slow partner (#384): a running average of the run's own "
+        "weights plays the planner in some rollout envs and the members in as "
+        "many others; only the live side learns there. The share of the "
+        "average kept per update (0.98 averages over about 50 updates); 0 "
+        "builds no partner.",
+    ),
+    partner_share: float | None = typer.Option(
+        None,
+        "--partner-share",
+        help="The share of rollout envs with a slow partner, split evenly "
+        "between the two sides (default 0.5).",
+    ),
     lr: float | None = typer.Option(None),
     max_grad_norm: float | None = typer.Option(None),
     n_epochs: int | None = typer.Option(None),
@@ -692,6 +710,8 @@ def train(
         ),
         "members": resolve_optional_str(members),
         "frozen_planner": resolve_optional_str(frozen_planner),
+        "partner_ema_decay": resolve_optional_float(partner_ema_decay),
+        "partner_share": resolve_optional_float(partner_share),
     }
     if resume is not None:
         refuse_changed_knobs(overrides, resume.loaded.ppo_config, resume.checkpoint)
@@ -916,6 +936,20 @@ def train(
             ppo_config.kl_ref_ema_decay,
         )
 
+    partner: SetAgent | None = None
+    if ppo_config.partner_ema_decay > 0.0:
+        if not env_config.commitments.policy_writes:
+            raise typer.BadParameter(
+                "--partner-ema-decay needs a config whose commitment writer is the "
+                "policy (`commitments.assignment: head`)"
+            )
+        partner = SetAgent(_slow_partner(network, resume))
+        logger.info(
+            "Slow partner attached: EMA decay {}, sides by env {}",
+            ppo_config.partner_ema_decay,
+            [seat.value for seat in partner_seats(n_envs, ppo_config.partner_share)],
+        )
+
     base_name = f"per-model-{Path(config_path).stem}"
     resolved_run_name = resolve_optional_str(run_name) or base_name
     config = {
@@ -1015,6 +1049,7 @@ def train(
                 start_groups=backward.draw if backward.level > 0 else None,
                 initial_start_groups=initial_levels,
                 planner=planner,
+                partner=partner,
             )
             initial_levels = list(rollout.start_groups)
             observations = rollout.observations
@@ -1043,6 +1078,10 @@ def train(
             )
             if reference is not None:
                 advance_reference(reference, network, ppo_config.kl_ref_ema_decay)
+            if partner is not None:
+                advance_reference(
+                    partner.network, network, ppo_config.partner_ema_decay
+                )
             kl_ref_coef_now = adapt_kl_coef(
                 kl_ref_coef_now,
                 stats.kl_ref,
@@ -1143,6 +1182,9 @@ def train(
                         reference.state_dict()
                         if reference is not None and ppo_config.kl_ref_ema_decay > 0.0
                         else None
+                    ),
+                    partner_state=(
+                        partner.network.state_dict() if partner is not None else None
                     ),
                 )
                 for name in (periodic_checkpoint_name(rounds_done), LAST_CHECKPOINT):
@@ -1417,6 +1459,23 @@ def _resumed_env_config(
                 f"{config_path}: it differs from the run's scenario"
             )
     return stored, path
+
+
+def _slow_partner(network: SetNetwork, resume: ResumePoint | None) -> SetNetwork:
+    """The running average that plays the slow side: a copy of `network` on a
+    fresh run, the average its checkpoint carries on a resume."""
+    average = copy.deepcopy(network)
+    if resume is not None:
+        if resume.state.partner_state is None:
+            raise ValueError(
+                f"{resume.checkpoint} resumes a slow-partner run but carries no "
+                "partner weights"
+            )
+        average.load_state_dict(resume.state.partner_state)
+    average.eval()
+    for parameter in average.parameters():
+        parameter.requires_grad_(False)
+    return average
 
 
 def _kl_reference(

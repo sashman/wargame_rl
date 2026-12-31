@@ -56,6 +56,8 @@ class TrainingState:
     # The moving reference's weights (#384, amendment 33); None when the
     # reference is fixed, since a resume then reloads it from the warm start.
     kl_reference_state: dict[str, torch.Tensor] | None = None
+    # The slow partner's weights (#384, amendment 35); None without one.
+    partner_state: dict[str, torch.Tensor] | None = None
 
 
 def save_checkpoint(
@@ -95,6 +97,8 @@ def save_checkpoint(
         payload["kl_ref_coef"] = float(training_state.kl_ref_coef)
         if training_state.kl_reference_state is not None:
             payload["kl_reference_state"] = _to_cpu(training_state.kl_reference_state)
+        if training_state.partner_state is not None:
+            payload["partner_state"] = _to_cpu(training_state.partner_state)
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_name(path.name + ".tmp")
     torch.save(payload, partial)
@@ -275,6 +279,7 @@ def load_training_state(path: Path) -> TrainingState:
         approx_kl_cumulative=float(payload.get("approx_kl_cumulative", 0.0)),
         kl_ref_coef=float(payload.get("kl_ref_coef", 0.0)),
         kl_reference_state=payload.get("kl_reference_state"),
+        partner_state=payload.get("partner_state"),
     )
 
 
