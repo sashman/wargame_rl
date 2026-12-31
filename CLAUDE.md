@@ -431,6 +431,7 @@ only that the policy is representable.
 | Round 11 CC2 / CC3 (the curriculum) | FAIL: soldiers from scratch do not learn to walk a fixed good plan (CC2 0/6); joint 0/3, one planner collapsed | [amendment 31](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-31) |
 | Round 12 CC2t / RB1 → RB2 | the committed objective's offset on the soldier's own token makes soldiers from scratch follow a frozen planner (AHEAD 3/3); the rotated-board start is dropped | [amendment 32](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-32) |
 | Round 13 JS2 / JS2a3 / JS2e (**joint, from scratch**) | **PASS 2/3 on the half-step (0.93 / 0.98 / 0.99) and 2/3 on A3 (1.00 / 1.00 / 0.93)**; the EMA anchor (C = 0.01) does not stop the collapse (0.00 / 0.99 / 0.29) | [amendment 34](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-34) |
+| Round 14 JS2p (a slow copy of the other side as partner in half the envs) | PASS 3/3 at the cap (0.95 / 0.95 / 1.00) and the critic held on 2/3, but one seed swung between 0.03 and 1.00 plan-only over its last 12k rounds | [amendment 36](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-36) |
 
 **Standing rules from the ladder:**
 
@@ -456,7 +457,9 @@ only that the policy is representable.
   fails first (explained variance → ≤ 0), only when soldiers train beside it;
   the collapsed policy earns less. **Watch `train/planning/explained_variance`,
   not `held`** (held stays ≥ 4.9 of 5 until the critic is at zero), and read the
-  in-run peak beside the cap. Neither a Monte-Carlo target nor an EMA anchor at
+  in-run peak beside the cap. **Read a collapse over several late checkpoints,
+  never the cap alone** (JS2p s1: 1.00 at the cap, 0.43 three thousand rounds
+  earlier). Neither a Monte-Carlo target nor an EMA anchor at
   C = 0.01 stops it; the commitment-scoped anchor to a fixed good planner does
   (fix its coefficient), and a run from scratch has none.
 - ⚠ **Check every stream's return under "finish" and "never finish"** before

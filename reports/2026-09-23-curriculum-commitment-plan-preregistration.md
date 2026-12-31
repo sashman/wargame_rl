@@ -3340,3 +3340,91 @@ PLAN was kept.
 
 **Expectation (a guess).** The decline slows but does not stop: HOLDS on 1/3,
 no collapse, PASS on 2/3, a little slower to its peak.
+
+<a id="amendment-36"></a>
+## Amendment 36 — written 2026-12-31 16:47: JS2p read. YES by the letter of amendment 35; but one seed of three became erratic late, and its last checkpoint hid it
+
+**Provenance.** GPU training, code `109a276`, seeds 1–3, 122,880 rounds,
+`a5_points_head_pf_pcm_to.yaml`, half-step; n=100, evaluation seeds 700000+,
+greedy, no decode; Wandb group `curriculum-cm-joint`. Comparator JS2 same seed.
+
+| | s1 | s2 | s3 |
+|---|---|---|---|
+| success at the cap, JS2p (JS2) | 0.95 (0.93) | 0.95 (0.98) | 1.00 (0.99) |
+| turns at the cap, JS2p (JS2) | 8.56 (7.52) | 7.76 (7.18) | 7.84 (7.87) |
+| plan-only at the cap / at the in-run peak | 1.00 / 0.97 | 0.98 / 0.99 | 1.00 / 0.99 |
+| last-eighth planning explained variance, JS2p (JS2) | **−0.04** (0.43) | 0.68 (0.33) | 0.78 (0.19) |
+| last-eighth planning advantage sd, JS2p (JS2) | 2.17 (0.89) | 0.56 (1.12) | 0.42 (1.30) |
+| last-eighth gradient norm, JS2p (JS2) | 5.98 (2.95) | 2.92 (3.20) | 2.72 (3.57) |
+
+**As pre-registered: YES** — HOLDS on 2/3 (s2, s3), no collapse at the cap.
+PASS 3/3; level with JS2 on success on every seed, slower to finish on two.
+
+⚠ **The letter flatters it.** The rule reads one checkpoint. In-run play on s1
+fell below 4.5 objectives in 14 of the last 30 evaluations (JS2: 0 of 90), so
+late checkpoints were scored after the cap was read (post hoc, same n and
+seeds). Plan-only success:
+
+| rounds | JS2p s1 | s2 | s3 | JS2 s1 | s2 | s3 |
+|---|---|---|---|---|---|---|
+| 107,520 | 0.98 | 0.99 | 1.00 | 0.96 | 0.95 | 0.93 |
+| 112,640 | **0.54** | 0.98 | 0.98 | 0.98 | 0.85 | 1.00 |
+| 117,760 | 1.00 | 0.95 | 1.00 | 0.95 | 0.97 | 0.97 |
+| 122,880 | 1.00 | 0.98 | 1.00 | 0.97 | 0.98 | 0.98 |
+
+On s1 four more were scored, chosen because it looked erratic: 0.03 at 110,592,
+0.98 at 116,736 and 0.43 at 119,808 (112,640 is above). Its plan swings between
+finished and lost within a few thousand rounds.
+
+**Reading.** On two seeds the critic ended healthier than on any JS2 seed; on
+the third it failed outright. The slow partner does not remove the failure,
+and it has not been shown to change how often it happens. **Rule: a collapse
+is read over several late checkpoints, never the cap alone.** Amendment 35's
+next step, A5 with the slow partner, waits: Sash asked for the bound on the
+critic first, with and without the partner.
+
+<a id="amendment-37"></a>
+## Amendment 37 — written 2026-12-31 16:47, before launch: the planning critic's Huber loss pre-registered, without and with the slow partner (JS2h, JS2ph); on Sash's "ok try with HUber loss" and "Maybe try a run without EMA as well"
+
+**1. The build.** `--planning-huber-delta δ` (default 0.0: the squared error,
+and a four-update digest identical to the code before it). The planning
+critic's loss on a miss e is `e²` up to δ and `2δ|e| − δ²` beyond, twice the
+textbook Huber, so small misses train exactly as before. The soldiers' critic
+is untouched. ⚠ **Balance:** unchanged while misses are small; when they are
+large, the planning critic's pull on the shared encoder is bounded, so the
+other parts of the one update get a larger share of the clipped step.
+New logs, on every run with a planner: `train/planning/value_loss`,
+`train/planning/large_miss_share`, and the pre-clip gradient norms of the
+three parts, `train/grad_norm/{members,planner,planning_critic}`.
+
+**2. The arms.** δ = 1.0: past the healthy seed's misses (sd about 0.4) and
+inside the failing one's (about 2). Seeds 1, 2, 3, 122,880 rounds, all else JS2's.
+
+| | squared error | Huber |
+|---|---|---|
+| **no partner** | JS2 | **JS2h** ([#457](https://github.com/sashman/wargame_rl/issues/457)), against JS2 |
+| **slow partner** | JS2p | **JS2ph** ([#458](https://github.com/sashman/wargame_rl/issues/458)), against JS2p |
+
+**3. Criteria**, per seed, n=100, seeds 700000+, greedy:
+- **KEPT**: plan-only at EACH of 107,520 / 112,640 / 117,760 / 122,880 less
+  than 0.20 below plan-only at the seed's in-run peak. (By this rule JS2 is
+  KEPT 3/3 and JS2p 2/3.)
+- **HOLDS**: KEPT, and mean planning explained variance over the last eighth
+  ≥ 0.60. (JS2 0/3, JS2p 2/3.)
+- **Per arm:** YES if HOLDS on ≥ 2/3 and KEPT 3/3; NO if any seed is not KEPT;
+  INCONCLUSIVE otherwise. PASS (as trained at the cap ≥ 0.95) and AHEAD /
+  BEHIND the comparator by two binomial SE are reported beside it.
+- **Is the slow partner unnecessary?** Yes if JS2h is YES: the simpler recipe
+  is kept, whatever JS2ph does. If only JS2ph is YES, both are kept. If
+  neither is, the critic's loss is not the whole cause.
+- **Is the critic's pull the cause?** Read, not gated: by eighth, the planning
+  critic's gradient norm beside the other two parts'. If explained variance
+  falls below 0.30 while the critic's norm stays flat, its pull is not the cause.
+
+⚠ JS2 was KEPT 3/3, so JS2h can show harm on that line but not improvement;
+its evidence is the critic. ⚠ A Huber critic leans to the median on large
+misses, which lowers explained variance if it does anything, against the arm.
+⚠ Three seeds: 0/3 against 1/3 failures is not a difference in rate.
+
+**Expectation (a guess).** JS2h: the decline slows, HOLDS on 1/3, KEPT 3/3.
+JS2ph: HOLDS on 2/3, KEPT 3/3.
