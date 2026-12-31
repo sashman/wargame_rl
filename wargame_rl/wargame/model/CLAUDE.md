@@ -286,6 +286,14 @@ row too. The default 0.0 builds no partner and is bit-identical. It needs two
 envs at least at share 1.0, four at 0.5, and excludes `--members` and
 `--frozen-planner`. The average travels as `TrainingState.partner_state`.
 
+### The planning critic's Huber loss (`--planning-huber-delta`, #384)
+
+`planning_value_errors`: a miss up to `delta` (planning return units) costs its
+square, a larger one `2 * delta * |miss| - delta**2`, so its pull on the shared
+encoder stops growing. Twice the textbook Huber on purpose: inside `delta` it IS
+the old loss, and the streams' balance moves only on large misses. The default
+0.0 is the squared error, bit-identical. The members' critic is untouched.
+
 
 ### Who a payment reaches (`--credit`, #340)
 

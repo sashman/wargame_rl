@@ -157,6 +157,7 @@ _PPO_KNOBS = (
     "frozen_planner",
     "partner_ema_decay",
     "partner_share",
+    "planning_huber_delta",
 )
 
 
@@ -351,6 +352,11 @@ def update_rows(
         "train/planning/return_mean": stats.planning_return_mean,
         "train/planning/advantage_std": stats.planning_advantage_std,
         "train/planning/clip_fraction": stats.commit_clip_fraction,
+        "train/planning/value_loss": stats.planning_value_loss,
+        "train/planning/large_miss_share": stats.planning_large_miss_share,
+        "train/grad_norm/members": stats.members_grad_norm,
+        "train/grad_norm/planner": stats.planner_grad_norm,
+        "train/grad_norm/planning_critic": stats.planning_critic_grad_norm,
         "train/entropy/head/commitment": stats.commit_entropy,
         "train/rounds_per_update": float(rounds_per_update),
         "train/gradient_steps_per_round": stats.n_minibatches
@@ -562,6 +568,13 @@ def train(
         help="The share of rollout envs with a slow partner, split evenly "
         "between the two sides (default 0.5).",
     ),
+    planning_huber_delta: float | None = typer.Option(
+        None,
+        "--planning-huber-delta",
+        help="The planning critic's Huber switch (#384), in planning return "
+        "units: misses up to it are squared, larger ones grow linearly. 0 is "
+        "the plain squared error.",
+    ),
     lr: float | None = typer.Option(None),
     max_grad_norm: float | None = typer.Option(None),
     n_epochs: int | None = typer.Option(None),
@@ -712,6 +725,7 @@ def train(
         "frozen_planner": resolve_optional_str(frozen_planner),
         "partner_ema_decay": resolve_optional_float(partner_ema_decay),
         "partner_share": resolve_optional_float(partner_share),
+        "planning_huber_delta": resolve_optional_float(planning_huber_delta),
     }
     if resume is not None:
         refuse_changed_knobs(overrides, resume.loaded.ppo_config, resume.checkpoint)

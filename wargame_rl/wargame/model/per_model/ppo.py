@@ -109,6 +109,11 @@ class PerModelPPOConfig(BaseModel):
     # zero while every planning reward was >= 0).
     planning_gae_lambda: float | None = Field(default=None, ge=0.0, le=1.0)
     planning_vf_coef: float = Field(default=0.3, ge=0.0)
+    # The planning critic's Huber switch (#384, amendment 37), in planning
+    # return units: a miss up to it is squared as before, a larger one grows
+    # linearly, so one bad estimate cannot steer the shared encoder without
+    # limit. 0.0 is the plain squared error, every recorded run.
+    planning_huber_delta: float = Field(default=0.0, ge=0.0)
     # How the close's planning scalar is credited to the units' commitment
     # steps (#384 B6): the army's outcome broadcast, or each unit's
     # counterfactual difference to it.
@@ -1017,6 +1022,39 @@ class UpdateStats:
     planning_advantage_std: float = 0.0
     commit_clip_fraction: float = 0.0
     commit_entropy: float = 0.0
+    # The planning critic's loss as trained (before its weight), and the share
+    # of its rows past the Huber switch (0.0 with the switch off).
+    planning_value_loss: float = 0.0
+    planning_large_miss_share: float = 0.0
+    # Pre-clip gradient norms of the loss's three parts, each on its own, on
+    # the update's first minibatch carrying a commitment: who steers the step.
+    members_grad_norm: float = 0.0
+    planner_grad_norm: float = 0.0
+    planning_critic_grad_norm: float = 0.0
+
+
+def planning_value_errors(
+    values: torch.Tensor, targets: torch.Tensor, delta: float
+) -> torch.Tensor:
+    """The planning critic's per-row loss: squared, or Huber past `delta`.
+
+    Twice the textbook Huber, so a miss inside `delta` costs exactly the
+    squared error it always did and the streams' balance moves only on large
+    misses: `e**2` up to `delta`, then `2 * delta * |e| - delta**2`.
+    """
+    if delta <= 0.0:
+        return (values - targets) ** 2
+    return 2.0 * F.huber_loss(values, targets, reduction="none", delta=delta)
+
+
+def _gradient_norm(loss: torch.Tensor, network: SetNetwork) -> float:
+    """One loss term's own gradient norm, leaving the graph and `.grad` alone."""
+    parameters = [p for p in network.parameters() if p.requires_grad]
+    gradients = torch.autograd.grad(
+        loss, parameters, retain_graph=True, allow_unused=True
+    )
+    squares = [(g.detach() ** 2).sum() for g in gradients if g is not None]
+    return float(torch.stack(squares).sum().sqrt().item()) if squares else 0.0
 
 
 def check_trainable(network: SetNetwork) -> None:
@@ -1122,7 +1160,10 @@ def ppo_update(
         "kl_ref": 0.0,
         "commit_clip": 0.0,
         "commit_entropy": 0.0,
+        "plan_value": 0.0,
+        "plan_large": 0.0,
     }
+    part_norms: dict[str, float] = {}
     n_minibatches = 0
     selector_coef = config.resolved_selector_ent_coef
     for _ in range(config.n_epochs):
@@ -1167,11 +1208,26 @@ def ppo_update(
                     * plan_advantage,
                 )
                 plan_policy_loss = -(plan_surrogate * commit).sum() / n_commit
+                plan_targets = planning_returns[rows].to(device)
                 plan_value_loss = (
-                    (evaluated.planning_values - planning_returns[rows].to(device)) ** 2
+                    planning_value_errors(
+                        evaluated.planning_values,
+                        plan_targets,
+                        config.planning_huber_delta,
+                    )
                     * commit
                 ).sum() / n_commit
                 plan_entropy = (evaluated.commit_entropy * commit).sum() / n_commit
+                if not part_norms and bool(commit.any()):
+                    part_norms = {
+                        "members_grad_norm": _gradient_norm(loss, network),
+                        "planner_grad_norm": _gradient_norm(
+                            plan_policy_loss - config.ent_coef * plan_entropy, network
+                        ),
+                        "planning_critic_grad_norm": _gradient_norm(
+                            config.planning_vf_coef * plan_value_loss, network
+                        ),
+                    }
                 loss = (
                     loss
                     + plan_policy_loss
@@ -1179,6 +1235,11 @@ def ppo_update(
                     - config.ent_coef * plan_entropy
                 )
                 with torch.no_grad():
+                    totals["plan_value"] += float(plan_value_loss.item())
+                    if config.planning_huber_delta > 0.0:
+                        misses = (evaluated.planning_values - plan_targets).abs()
+                        large = (misses > config.planning_huber_delta) * commit
+                        totals["plan_large"] += float(large.sum().item()) / n_commit
                     if bool(commit.any()):
                         commit_ratios.append(
                             commit_ratio[commit].detach().float().cpu()
@@ -1259,6 +1320,9 @@ def ppo_update(
         planning_advantage_std=planning_stats.get("planning_advantage_std", 0.0),
         commit_clip_fraction=totals["commit_clip"] / count,
         commit_entropy=totals["commit_entropy"] / count,
+        planning_value_loss=totals["plan_value"] / count,
+        planning_large_miss_share=totals["plan_large"] / count,
+        **part_norms,
         **panel,
     )
 

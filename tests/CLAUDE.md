@@ -81,6 +81,7 @@ Applies to everything under `tests/`. General testing philosophy lives in the ro
 **Per-model KL anchor (#332)** — `test_per_model_kl_anchor` (the controller follows the phase facade's rule; a reference at coefficient 0 leaves the update bit-identical; a heavy anchor leaves the policy nearer its start than the same update without it; an EMA reference follows the network, needs a coefficient and survives a checkpoint).
 
 **Per-model slow partner (#384)** — `test_per_model_slow_partner` (half the envs get a partner, split between the sides; only the live side's rows train and they reproduce the live network's log-probs; the members' critic ignores the slow members' games; it excludes a scripted or frozen side and survives a checkpoint).
+**Per-model planning Huber loss (#384)** — `test_per_model_planning_huber` (small misses cost and pull exactly as the squared error, large ones pull a constant; the switch reaches the update, off or never reached it changes no weight; the gradient parts are reported).
 
 **Per-model clone (#331)** — `test_per_model_clone` (the inverse column map round-trips through `SetAgent._decode` on every recorded decision of `squad_march_take` on the small scenario, closing rows recorded with their reward; a short fit lowers the loss and raises the held-out joint match; the saved `.pt` loads at zero rounds and resolves as a checkpoint chooser; a critic fit lowers the value loss, raises explained variance and moves nothing but `value_head`).
 
