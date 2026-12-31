@@ -3280,3 +3280,63 @@ on JS2 and JS2a3 is not evidence that the soldiers ignore the plan.
 scratch, with the committed objective's offset on the soldier's token and the
 planner paid for coverage. The best checkpoint read ≥ 0.97 on 9/9 runs; the
 last one is not safe. The open failure is keeping it.
+
+<a id="amendment-35"></a>
+## Amendment 35 — written 2026-12-31 11:45, before launch: version A pre-registered (JS2p) — each side plays some of its games beside a slow copy of the other; on Sash's "And now test the version A"
+
+**1. The build.** `--partner-ema-decay d` (default 0.0: no partner, and a
+four-update digest bit-identical to the code before it). A running average of
+the network, `d * average + (1 - d) * network` after each update, plays ONE
+side in `--partner-share` (0.5) of the rollout envs, split evenly. At four
+envs, fixed for the run so no game changes hands:
+
+| env | planner | soldiers | what trains |
+|---|---|---|---|
+| 0, 1 | live | live | both |
+| 2 | average | live | the soldiers |
+| 3 | live | average | the planner |
+
+Both networks sample. The average's draws keep no policy row, and its
+soldiers' rows are left out of the soldiers' critic too. It travels in the
+checkpoint. One PPO loss, one Adam, one shared encoder, as before.
+⚠ **Balance:** each side now trains on three quarters of the rounds, so about
+a quarter fewer rows per update on each stream; each loss is still a mean over
+its own rows, so the two sides' weights against each other do not move.
+⚠ The slow partner steadies what each side learns FROM. It does not stop the
+soldiers' updates moving the shared encoder under the planner's critic, nor
+bound that critic's loss (amendment 34's untested amplifier).
+
+**2. The arm.** **JS2p** ([#455](https://github.com/sashman/wargame_rl/issues/455)):
+JS2 + `--partner-ema-decay 0.98`, JS2e's averaging window (about 50 updates,
+6,400 rounds), so that only what the average is used for differs from JS2e.
+Seeds 1, 2, 3, 122,880 rounds, `a5_points_head_pf_pcm_to.yaml`, every other
+setting JS2's. No pilot: unlike the anchor, nothing here penalises a side for
+moving. Comparator JS2 same seed (paired at initialisation, one change).
+
+**3. Readouts.** Amendment 33's, at 40,960 / 81,920 / 122,880 and the in-run
+peak, n=100, seeds 700000+, greedy: as trained, plan-only, split under PC sN,
+the blank-plan ablation; and planning explained variance, advantage spread and
+return by eighth. Learned (peak ≥ 0.95) and kept (cap ≥ 0.95) stay apart.
+
+**4. Criteria.** JS2 did not collapse in this budget, so "no collapse" alone
+would say little; its critic declined on every seed, and that is measured.
+Mean planning explained variance over the last eighth, on the six runs of this
+config: JS2 0.43 / 0.33 / 0.19, JS2e −0.32 / 0.50 / −0.07.
+- **HOLDS**, per seed: no collapse (plan-only at the cap less than 0.20 below
+  the seed's peak) AND last-eighth planning explained variance ≥ **0.60**,
+  above all six.
+- **Does a slow partner stop the decline?** YES if HOLDS on ≥ 2/3 and no seed
+  collapses; NO if any seed collapses; INCONCLUSIVE otherwise.
+- PASS (success as trained ≥ 0.95) per seed, and AHEAD / BEHIND JS2's same
+  seed by two binomial SE. A YES that is BEHIND on ≥ 2/3 is a slower learner,
+  not a better one, and is reported so.
+- **Next:** YES → A5 with the slow partner. NO or INCONCLUSIVE → the bound on
+  the planner's critic loss, with JS2 resumed to a longer budget as the control.
+
+⚠ The explained variance here is read over three envs' commitment rows, one of
+them under slow soldiers, against four in JS2. A steadier game is also an
+easier one to predict, so the plan-only row must agree before a YES means the
+PLAN was kept.
+
+**Expectation (a guess).** The decline slows but does not stop: HOLDS on 1/3,
+no collapse, PASS on 2/3, a little slower to its peak.
