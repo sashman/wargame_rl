@@ -187,6 +187,11 @@ start, the second the sum of per-update steps. Under `--kl-ref-ema-decay` the
 reference is a running average of the run's own weights, so `kl_ref` is the
 drift from that average.
 
+Under `--partner-ema-decay` (the slow partner, #384) the `train/planning/*`
+rows leave out the envs where the average plans, and the policy, advantage,
+return, value and `train/explained_variance` rows leave out the envs where it
+plays the soldiers. Episode and reward-component rows cover every env.
+
 ### Baselines and the scoreboard
 
 | Key | Meaning |

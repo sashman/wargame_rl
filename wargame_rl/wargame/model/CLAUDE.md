@@ -275,6 +275,17 @@ travels in the training state (`kl_reference_state`), and a resume restores
 it instead of reloading the warm start. `train/kl_ref` is then the drift from
 that average, not from the start.
 
+### The slow partner (`--partner-ema-decay`, #384)
+
+A running average of the run's own weights (`advance_reference` again) plays
+ONE side in `--partner-share` of the rollout envs, half of those as the planner
+and half as the members (`partner_seats`; fixed per env, so no game changes
+hands). Only the live side's draws keep their rows; where the average plays the
+members, `Transition.trains_members` is False and the members' critic skips the
+row too. The default 0.0 builds no partner and is bit-identical. It needs two
+envs at least at share 1.0, four at 0.5, and excludes `--members` and
+`--frozen-planner`. The average travels as `TrainingState.partner_state`.
+
 
 ### Who a payment reaches (`--credit`, #340)
 

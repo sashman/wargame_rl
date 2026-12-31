@@ -27,6 +27,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 from typing import Any, Literal
 
 import numpy as np
@@ -120,6 +121,13 @@ class PerModelPPOConfig(BaseModel):
     # network draws every commitment (greedy, never in the optimiser) while
     # this network learns the member heads under that plan. None: no planner.
     frozen_planner: str | None = None
+    # The slow partner (#384, amendment 35): a running average of this
+    # network's own weights plays ONE side -- the planner or the members -- in
+    # `partner_share` of the rollout envs, and only the live side learns there,
+    # so each side trains against a partner that moves slowly. The share kept
+    # per update, as `kl_ref_ema_decay`; 0.0 builds no partner.
+    partner_ema_decay: float = Field(default=0.0, ge=0.0, lt=1.0)
+    partner_share: float = Field(default=0.5, gt=0.0, le=1.0)
     # Who a payment reaches (`reward_timing.Credit`): `mean` is the bridge
     # accounting, `actor` pays each model its own term and its own state
     # credit on its own step. A knob of the run, so a resume keeps it.
@@ -140,6 +148,14 @@ class PerModelPPOConfig(BaseModel):
             raise ValueError("selector_ent_coef must be non-negative")
         if self.kl_ref_ema_decay > 0.0 and self.kl_ref_coef <= 0.0:
             raise ValueError("kl_ref_ema_decay needs an anchor: set kl_ref_coef > 0")
+        if self.partner_ema_decay > 0.0:
+            if self.members is not None or self.frozen_planner is not None:
+                raise ValueError(
+                    "partner_ema_decay needs both sides learning: it excludes "
+                    "members and frozen_planner"
+                )
+            if self.num_rollout_envs > 0:
+                partner_seats(self.num_rollout_envs, self.partner_share)
         return self
 
     @property
@@ -147,6 +163,30 @@ class PerModelPPOConfig(BaseModel):
         return (
             self.ent_coef if self.selector_ent_coef is None else self.selector_ent_coef
         )
+
+
+class PartnerSeat(StrEnum):
+    """Which side of a rollout env the slow partner plays."""
+
+    none = "none"
+    planner = "planner"
+    members = "members"
+
+
+def partner_seats(n_envs: int, share: float) -> list[PartnerSeat]:
+    """The slow partner's side in each env, fixed for the run so no game
+    changes hands: live-only envs first, then as many with a slow planner as
+    with slow members."""
+    each = int(n_envs * share / 2)
+    if each < 1:
+        raise ValueError(
+            f"{n_envs} envs at partner_share {share} leave no env for each side"
+        )
+    return (
+        [PartnerSeat.none] * (n_envs - 2 * each)
+        + [PartnerSeat.planner] * each
+        + [PartnerSeat.members] * each
+    )
 
 
 # The adaptive anchor's coefficient band, the phase facade's constants.
@@ -175,9 +215,9 @@ def adapt_kl_coef(
 
 @torch.no_grad()
 def advance_reference(reference: SetNetwork, network: SetNetwork, decay: float) -> None:
-    """Move the anchor's reference one update towards `network` in place:
-    `decay * reference + (1 - decay) * network`. A no-op at `decay == 0.0`,
-    the fixed reference."""
+    """Move a running average (the anchor's reference, the slow partner) one
+    update towards `network` in place: `decay * reference + (1 - decay) *
+    network`. A no-op at `decay == 0.0`, the fixed reference."""
     if decay <= 0.0:
         return
     current = network.state_dict()
@@ -236,6 +276,10 @@ class Transition:
     planning_value: float = 0.0
     planning_reward: float = 0.0
     planning_done: bool = False
+    # False where the slow partner played the members: the row is not this
+    # policy's play, so neither the members' surrogate nor their critic
+    # trains on it (its commitment row still can).
+    trains_members: bool = True
 
     @property
     def has_policy(self) -> bool:
@@ -309,18 +353,25 @@ def collect_rollout(
     start_groups: StartGroups | None = None,
     initial_start_groups: Sequence[int] | None = None,
     planner: SetAgent | None = None,
+    partner: SetAgent | None = None,
 ) -> Rollout:
     """Play every env in lockstep until `rollout_rounds x n_envs` turns close.
 
     `observations` are the envs' pending decisions -- the ones the previous
     rollout returned, or the reset observations for the first. An env that
     terminates is reset inline (with the start augmentation, as the shipped
-    collector does) after `on_episode_end` has read its outcome.
+    collector does) after `on_episode_end` has read its outcome. `partner`
+    plays the sides `partner_seats` gives it.
     """
     if not (len(envs) == len(retimers) == len(observations)):
         raise ValueError("one retimer and one observation per env")
     n_envs = len(envs)
     budget = config.rollout_rounds * n_envs
+    seats = (
+        partner_seats(n_envs, config.partner_share)
+        if partner is not None
+        else [PartnerSeat.none] * n_envs
+    )
     current = list(observations)
     transitions: list[Transition] = []
     episodes: list[EpisodeOutcome] = []
@@ -341,7 +392,12 @@ def collect_rollout(
     # unit's next commitment step (#384 D6).
     spans: list[dict[int, int]] = [{} for _ in range(n_envs)]
     while closes < budget:
-        decisions = agent.act_batch(envs, current, generator=generator)
+        if partner is None:
+            decisions = agent.act_batch(envs, current, generator=generator)
+        else:
+            decisions = _partnered_decisions(
+                agent, partner, seats, envs, current, generator
+            )
         if config.members is not None:
             decisions = [
                 _members_decision(env, observation, decision)
@@ -383,6 +439,7 @@ def collect_rollout(
                     commit_column=decision.commit_column,
                     commit_log_prob=decision.commit_log_prob,
                     planning_value=decision.planning_value,
+                    trains_members=seats[index] is not PartnerSeat.members,
                 )
             )
             for model in effect.actor_set:
@@ -501,6 +558,50 @@ def _planner_decisions(
             continue
         out.append(agent.replace_commitment(decision, env.player_seat, column))
     return out
+
+
+def _partnered_decisions(
+    agent: SetAgent,
+    partner: SetAgent,
+    seats: Sequence[PartnerSeat],
+    envs: Sequence[PerModelEnv],
+    observations: Sequence[PerModelObservation],
+    generator: torch.Generator | None,
+) -> list[StepDecision]:
+    """One decision per env with the slow `partner` on its side of each: the
+    members' player opens the unit and draws its own action, then the other
+    side's network commits it. Both sample. Only the live network's draws keep
+    their rows."""
+    decisions: dict[int, StepDecision] = {}
+    for player, slow in ((agent, False), (partner, True)):
+        rows = [i for i, s in enumerate(seats) if (s is PartnerSeat.members) == slow]
+        if rows:
+            played = player.act_batch(
+                [envs[i] for i in rows],
+                [observations[i] for i in rows],
+                generator=generator,
+            )
+            decisions.update(zip(rows, played))
+    for writer, seat in (
+        (partner, PartnerSeat.planner),
+        (agent, PartnerSeat.members),
+    ):
+        rows = [i for i, s in enumerate(seats) if s is seat]
+        draws = writer.draw_commitments(
+            [envs[i] for i in rows],
+            [observations[i] for i in rows],
+            [decisions[i].model for i in rows],
+            generator=generator,
+        )
+        for i, draw in zip(rows, draws):
+            player_seat = envs[i].player_seat
+            if seat is PartnerSeat.members:
+                decisions[i] = agent.graft_commitment(decisions[i], player_seat, draw)
+            elif draw.column != NO_DRAW:
+                decisions[i] = agent.replace_commitment(
+                    decisions[i], player_seat, draw.column
+                )
+    return [decisions[i] for i in range(len(envs))]
 
 
 def _members_decision(
@@ -966,8 +1067,12 @@ def ppo_update(
     if policy_rows.numel() > 1:
         policy_adv = advantages[policy_rows]
         normalised = (advantages - policy_adv.mean()) / (policy_adv.std() + 1e-8)
-    explained = _explained_variance(returns, old_values)
-    panel = _panel_moments(advantages[policy_rows], returns, old_values)
+    trains_members = torch.tensor([t.trains_members for t in transitions])
+    explained = _explained_variance(returns[trains_members], old_values[trains_members])
+    panel = _panel_moments(
+        advantages[policy_rows], returns[trains_members], old_values[trains_members]
+    )
+    all_train_members = bool(trains_members.all())
     ratios: list[torch.Tensor] = []
     # The planning stream (#384): its own surrogate over the commitment rows,
     # its own normalisation, its own value loss and entropy bonus.
@@ -1035,7 +1140,13 @@ def ppo_update(
                 * advantage,
             )
             policy_loss = -(surrogate * policy).sum() / n_policy
-            value_loss = F.mse_loss(evaluated.values, returns[rows].to(device))
+            targets = returns[rows].to(device)
+            if all_train_members:
+                value_loss = F.mse_loss(evaluated.values, targets)
+            else:
+                own = trains_members[rows].to(device)
+                errors = (evaluated.values - targets) ** 2
+                value_loss = (errors * own).sum() / own.sum().clamp(min=1)
             head_entropy = (evaluated.head_entropy * policy).sum() / n_policy
             selector_entropy = (evaluated.selector_entropy * policy).sum() / n_policy
             entropy_loss = -(
@@ -1255,6 +1366,7 @@ __all__ = [
     "NO_DRAW",
     "EpisodeOutcome",
     "Evaluated",
+    "PartnerSeat",
     "PerModelPPOConfig",
     "Rollout",
     "RolloutEntropy",
