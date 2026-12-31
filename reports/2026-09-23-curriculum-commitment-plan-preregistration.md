@@ -3203,3 +3203,80 @@ the cap at least 0.20 below the same seed's plan-only row at its peak.
 
 **Expectation (a guess).** JS2 PASS on 1–2/3 with one collapse; JS2e no
 collapse, slower to its peak; JS2a3 PASS on 2–3/3.
+
+<a id="amendment-34"></a>
+## Amendment 34 — written 2026-12-31 06:00: round 13 read — planner and soldiers learned together FROM SCRATCH pass the half-step (JS2 PASS 2/3) and A3 (JS2a3 PASS 2/3); the EMA anchor does not stop the late collapse (JS2e collapses on 2/3)
+
+JS2 (#449), JS2a3 (#453), JS2e (#452): three seeds each, 122,880 rounds, 128
+rounds per update, every weight from scratch, GPU, trained on `07168b9`
+(amendment 33). Read n=100, seeds 700000+, greedy, no decode, no opponent
+that moves. In-run peak = the centre of the best five-evaluation window of
+`eval/objectives_held`, ties to fewer turns. Wandb JS2 vly8ds87 / ljflzz9t /
+9yx511nn, JS2a3 9gpa8bkx / 6ugygm0w / hifww3pr, JS2e 1uy7hkj5 / frq2vt67 /
+sre32fwi.
+
+**As trained**, success per seed:
+
+| arm | 40,960 | 81,920 | **cap** | peak (checkpoint) | turns at the cap (bar) | comparator at the cap |
+|---|---|---|---|---|---|---|
+| **JS2** half-step | 0.98 / 0.97 / 0.98 | 1.00 / 0.98 / 0.99 | **0.93 / 0.98 / 0.99** | 1.00 / 1.00 / 1.00 (83,968 / 98,304 / 79,872) | 7.52 / 7.18 / 7.87 (6.71) | CM15s 0.00 / 0.00 / 0.00 |
+| **JS2e** half-step, EMA anchor C = 0.01 | 0.99 / 0.29 / 0.96 | 0.91 / 0.99 / 0.92 | **0.00 / 0.99 / 0.29** | 0.97 / 1.00 / 1.00 (83,456 / 87,040 / 37,376) | 10.00 / 7.85 / 9.76 (6.71) | JS2 same seed |
+| **JS2a3** A3 | 0.82 / 0.91 / 0.91 | 0.97 / 1.00 / 0.90 | **1.00 / 1.00 / 0.93** | 0.99 / 1.00 / 0.99 (100,352 / 85,504 / 114,688) | 5.17 / 5.41 / 5.47 (5.28) | CM6 0.00 / 0.88 / 0.94 |
+
+**The planner's half and the soldiers' half at the cap:**
+
+| arm | plan-only at the peak | plan-only at the cap | split (PC sN plans, this arm walks) at the cap |
+|---|---|---|---|
+| JS2 | 1.00 / 1.00 / 1.00 | 0.97 / 0.98 / 0.98 | **1.00 / 1.00 / 1.00** |
+| JS2e | 0.99 / 1.00 / 1.00 | **0.00** / 1.00 / **0.47** | **0.00** / 1.00 / 1.00 |
+| JS2a3 | 1.00 / 0.99 / 1.00 | 1.00 / 1.00 / 0.96 | not run (half-step only) |
+
+**Verdicts on the letters.**
+- **JS2: PASS 2/3 (s2, s3), AHEAD of CM15s 3/3 → "does the system learn the
+  half-step from scratch?" YES.** Learned 3/3, kept 2/3, no collapse.
+- **JS2a3: PASS 2/3 (s1, s2) → "does the same recipe learn an easier rung?"
+  YES.** Learned 3/3, kept 2/3 (s3 0.93), no collapse.
+- **JS2e: PASS 1/3; BEHIND JS2 on s1 and s3, LEVEL on s2. Collapsed on s1 and
+  s3.** On the letter the anchor question is UNTESTED, because JS2 did not
+  collapse; but the clause that needed no JS2 collapse is met: *JS2e collapses
+  → version A*. This anchor, at this strength, does not prevent a collapse.
+  ⚠ It is NOT shown to cause one: 2/3 against 0/3 is within luck (Fisher
+  p = 0.4).
+- **RP1 is not triggered**: JS2's split row passes on 3/3.
+
+**The collapse is still in the recipe, and JS2 stopped before it.** By eighth
+of the run (15,360 rounds), first / fifth / seventh / last:
+
+| run | planning explained variance | planning advantage sd | total loss, last |
+|---|---|---|---|
+| JS2 s1 | 0.94 / 0.74 / 0.41 / 0.43 | 0.17 / 0.47 / 0.94 / 0.89 | 0.23 |
+| JS2 s2 | 0.95 / 0.63 / 0.40 / 0.33 | 0.16 / 0.59 / 0.99 / 1.12 | 0.39 |
+| JS2 s3 | 0.95 / 0.80 / 0.40 / 0.19 | 0.15 / 0.40 / 0.90 / 1.30 | 0.46 |
+| JS2e s1 (collapsed) | 0.94 / 0.49 / −0.09 / −0.32 | 0.18 / 0.82 / 3.27 / 7.24 | 14.72 |
+| JS2e s2 | 0.95 / 0.80 / 0.71 / 0.50 | 0.14 / 0.44 / 0.55 / 0.77 | 0.15 |
+| JS2e s3 (collapsed; last row to 121,728) | 0.91 / 0.49 / 0.30 / −0.07 | 0.22 / 0.82 / 1.10 / 2.48 | 1.75 |
+
+All six decline; the two that collapsed are further along. Held stayed ≥ 4.9
+of 5 in training until the critic was at zero, so `held` is a late alarm and
+the planning explained variance an early one. JS2e s1's mean planning return
+is −0.46 in the last eighth although no planner reward can be negative: the
+critic's own estimates are in the target (as amendment 28 noted for CM15).
+`kl_ref` stayed 0.22–0.44 nats per decision, ten times CM11's 0.03.
+
+**A candidate amplifier, read in the code and NOT tested.** The planning value
+loss is an unbounded squared error summed with every other term, then ONE clip
+at 0.5 covers the whole network (`ppo_update`). More than 99.99% of the nine
+runs' minibatches were clipped. On JS2e s1 the pre-clip norm went from about 3 to 55 in the
+last eighth, with the planner's critic nearly all of the loss: the soldiers'
+gradient is then a sliver of each step. It fits s1's split row, 0.00, where the
+soldiers were lost as well. It would explain how a bad critic wrecks the rest,
+not why the critic goes bad first.
+
+⚠ The blank-plan ablation blanks the marked-target relation only; the target
+offset on the soldier's token (`observe_target_offset`) stays. Its small effect
+on JS2 and JS2a3 is not evidence that the soldiers ignore the plan.
+
+**What rule it leaves.** Planner and soldiers can be learned together from
+scratch, with the committed objective's offset on the soldier's token and the
+planner paid for coverage. The best checkpoint read ≥ 0.97 on 9/9 runs; the
+last one is not safe. The open failure is keeping it.
