@@ -651,7 +651,14 @@ head`), the update row carries the planning stream beside the health panel:
 semi-Markov returns over commitment steps), `train/planning/return_mean`,
 `train/planning/advantage_std` (before normalisation),
 `train/planning/clip_fraction` (the commitment surrogate's clipped share)
-and `train/entropy/head/commitment` (nats over KEEP + the objectives). All
+and `train/entropy/head/commitment` (nats over KEEP + the objectives), plus
+`train/planning/value_loss` (the planning critic's loss as trained, before its
+weight: under `--planning-huber-delta` not a squared error, so not comparable
+with a run without it) and `train/planning/large_miss_share` (its rows past the
+Huber switch; 0.0 with the switch off). `train/grad_norm/members`, `/planner`
+and `/planning_critic` are the pre-clip gradient norms of the loss's three
+parts, each alone, on the update's first minibatch carrying a commitment: one
+minibatch, so read them averaged over updates, and as shares, not a sum. All
 0.0 on a run without the head. Read the planning explained variance the
 way the member panel's is read: a planning critic that never fits is a
 commitment head trained on noise.

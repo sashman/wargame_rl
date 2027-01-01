@@ -431,6 +431,9 @@ only that the policy is representable.
 | Round 11 CC2 / CC3 (the curriculum) | FAIL: soldiers from scratch do not learn to walk a fixed good plan (CC2 0/6); joint 0/3, one planner collapsed | [amendment 31](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-31) |
 | Round 12 CC2t / RB1 → RB2 | the committed objective's offset on the soldier's own token makes soldiers from scratch follow a frozen planner (AHEAD 3/3); the rotated-board start is dropped | [amendment 32](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-32) |
 | Round 13 JS2 / JS2a3 / JS2e (**joint, from scratch**) | **PASS 2/3 on the half-step (0.93 / 0.98 / 0.99) and 2/3 on A3 (1.00 / 1.00 / 0.93)**; the EMA anchor (C = 0.01) does not stop the collapse (0.00 / 0.99 / 0.29) | [amendment 34](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-34) |
+| Round 14 JS2p (a slow copy of the other side as partner in half the envs) | PASS 3/3 at the cap (0.95 / 0.95 / 1.00) and the critic held on 2/3, but one seed swung between 0.03 and 1.00 plan-only over its last 12k rounds | [amendment 36](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-36) |
+| Round 14b JS2h / JS2ph (a Huber loss on the planning critic, without / with the slow partner) | JS2h INCONCLUSIVE (PASS 3/3 at 1.00 / 1.00 / 0.97; critic 0.46–0.58), JS2ph YES (PASS 2/3 at 0.95 / 1.00 / 0.85; critic 0.51–0.64); no collapse in six runs, the critic still declines | [amendment 38](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-38) |
+| Round 15 JS2 v JS2h at twice the rounds (245,760) | **YES, the Huber loss stops the late collapse**: JS2 collapses 3/3 (0.02 / 0.01 / 0.00 at the end), JS2h keeps its play 3/3 (1.00 / 0.99 / 0.90); its critic ends at 0.33–0.37 | [amendment 40](reports/2026-09-23-curriculum-commitment-plan-preregistration.md#amendment-40) |
 
 **Standing rules from the ladder:**
 
@@ -452,13 +455,19 @@ only that the policy is representable.
   direction to the committed objective on the soldier's own token. Without it
   soldiers from scratch walk to the nearest objective (CC2 0/6); with it they
   follow the plan, and planner and soldiers learn together (JS2, JS2a3).
+- ⚠ **Every joint run from scratch uses `--planning-huber-delta 1.0`.** With the
+  squared error all three seeds collapse by 153,600 rounds; with the Huber loss
+  none does by 245,760.
 - ⚠ **The joint planner's late collapse is an optimisation failure**: its critic
   fails first (explained variance → ≤ 0), only when soldiers train beside it;
   the collapsed policy earns less. **Watch `train/planning/explained_variance`,
   not `held`** (held stays ≥ 4.9 of 5 until the critic is at zero), and read the
-  in-run peak beside the cap. Neither a Monte-Carlo target nor an EMA anchor at
-  C = 0.01 stops it; the commitment-scoped anchor to a fixed good planner does
-  (fix its coefficient), and a run from scratch has none.
+  in-run peak beside the cap. **Read a collapse over several late checkpoints,
+  never the cap alone** (JS2p s1: 1.00 at the cap, 0.43 three thousand rounds
+  earlier). Neither a Monte-Carlo target nor an EMA anchor at
+  C = 0.01 stops it; the Huber loss does, and so does the commitment-scoped
+  anchor to a fixed good planner (fix its coefficient), which a run from scratch
+  has none of.
 - ⚠ **Check every stream's return under "finish" and "never finish"** before
   training a per-step term on a game that ends early, and turn the VP cap off
   (`mission.params.cap_enabled: false`) on any board with more than three
