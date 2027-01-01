@@ -3523,3 +3523,80 @@ every 15,360, eight in all, each as trained and plan-only.
 ⚠ Three seeds: even 3/3 against 0/3 is Fisher p = 0.10.
 
 **Expectation (a guess).** JS2 loses 2/3; JS2h is KEPT on 2/3, so NO.
+
+<a id="amendment-40"></a>
+## Amendment 40 — written 2027-01-01 22:31: YES. Trained twice as long, every JS2 run collapses and every JS2h run keeps what it learned
+
+**Provenance.** GPU training, code `3a7f844`, seeds 1–3, resumed from 122,880
+to 245,760 rounds, `a5_points_head_pf_pcm_to.yaml`, half-step; n=100, evaluation
+seeds 700000+, greedy, no decode; Wandb group `curriculum-cm-joint` (JS2
+`r1b4j8ld`, `23ccdh04`, `4xyrzwjp`; JS2h `13v3i6hu`, `ncomuatj`, `y30nvj73`).
+Criteria: amendment 39.
+
+**Plan-only** (the run's planner, scripted walkers):
+
+| rounds | JS2 s1 | s2 | s3 | JS2h s1 | s2 | s3 |
+|---|---|---|---|---|---|---|
+| first-half peak | 1.00 | 1.00 | 1.00 | 0.97 | 0.96 | 1.00 |
+| 138,240 | 0.96 | 0.94 | 1.00 | 0.94 | 0.98 | 1.00 |
+| 153,600 | 0.00 | 0.00 | 0.02 | 0.94 | 1.00 | 0.83 |
+| 168,960 | 0.00 | 0.80 | 0.00 | 0.97 | 0.97 | 0.99 |
+| 184,320 | 0.00 | 0.00 | 0.00 | 0.98 | 0.99 | 0.99 |
+| 199,680 | 0.00 | 0.05 | 0.00 | 1.00 | 0.99 | 0.98 |
+| 215,040 | 0.00 | 0.00 | 0.00 | 0.97 | 0.99 | 0.95 |
+| 230,400 | 0.00 | 0.00 | 0.00 | 0.97 | 1.00 | 0.97 |
+| 245,760 | 0.17 | 0.00 | 0.00 | 1.00 | 0.97 | 0.84 |
+| **KEPT** | **no** | **no** | **no** | **yes** | **yes** | **yes** |
+
+**Success as trained**, same checkpoints:
+
+| rounds | JS2 s1 | s2 | s3 | JS2h s1 | s2 | s3 |
+|---|---|---|---|---|---|---|
+| 138,240 | 0.91 | 0.94 | 0.98 | 0.94 | 0.99 | 0.97 |
+| 153,600 | 0.00 | 0.00 | 0.41 | 0.98 | 1.00 | 0.72 |
+| 168,960 | 0.00 | 0.54 | 0.00 | 0.95 | 0.94 | 0.96 |
+| 184,320 | 0.00 | 0.01 | 0.00 | 1.00 | 0.97 | 1.00 |
+| 199,680 | 0.00 | 0.02 | 0.00 | 0.98 | 1.00 | 0.99 |
+| 215,040 | 0.00 | 0.00 | 0.00 | 0.99 | 0.94 | 0.89 |
+| 230,400 | 0.00 | 0.00 | 0.00 | 0.99 | 0.99 | 0.98 |
+| 245,760 | 0.02 | 0.01 | 0.00 | 1.00 | 0.99 | 0.90 |
+
+- **Does the Huber loss prevent the late collapse? YES**: JS2h KEPT 3/3, JS2
+  0/3. In-run evaluations below 4.5 objectives in the second half (240 a run):
+  JS2 194 / 199 / 177, JS2h 0 / 0 / 3.
+- **JS2's pass (amendment 34) was a pass before the collapse**, not a stable one.
+- **JS2h s3 is the weak seed**: two dips, 0.83 and 0.84 plan-only, inside the
+  0.20 margin by 0.03 and 0.04; it was back to 0.99 after the first, and the
+  second is the last checkpoint.
+
+**Planning explained variance, by eighth of the whole run:**
+
+| | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| JS2 s1 | 0.91 | 0.82 | 0.71 | 0.42 | 0.05 | −0.30 | −0.57 | −0.64 |
+| JS2 s2 | 0.94 | 0.78 | 0.61 | 0.37 | −0.10 | −0.36 | −0.32 | −0.72 |
+| JS2 s3 | 0.93 | 0.84 | 0.73 | 0.30 | 0.04 | −0.52 | −1.06 | −0.49 |
+| JS2h s1 | 0.91 | 0.72 | 0.52 | 0.45 | 0.56 | 0.47 | 0.46 | 0.37 |
+| JS2h s2 | 0.90 | 0.78 | 0.70 | 0.55 | 0.51 | 0.46 | 0.47 | 0.33 |
+| JS2h s3 | 0.88 | 0.59 | 0.48 | 0.46 | 0.33 | 0.31 | 0.33 | 0.35 |
+
+JS2h's critic stops short of failing but is not good: 0.33–0.37 at the end.
+
+**Is the critic's pull the cause? Supported, by the rule.** In all three JS2
+runs the planning critic's gradient norm was already the largest of the three
+parts over rounds 122,880–128,000 (2.1 / 3.1 / 5.5 against at most 2.0), while
+plan-only was still 0.94 or better at 138,240; the fall came by 153,600. It then
+averaged up to 2,012 over a 15,360-round stretch. In JS2h it stayed the smallest
+of the three in every such stretch (0.6–1.0).
+⚠ The parts were not logged before 122,880, so when the pull overtook is unseen.
+⚠ The norm also grows BECAUSE the critic is failing. The arms show that bounding
+the critic's loss prevents the collapse; they do not separate the pull on the
+shared encoder from the bad advice a failed critic gives the planner.
+
+⚠ Three seeds, Fisher p = 0.10. Each seed's pair shares its starting weights.
+
+**Expectation check.** JS2 loses 2/3 guessed, 3/3 seen; JS2h KEPT 2/3 guessed,
+3/3 seen. The guess (NO) was wrong.
+
+**Next by the rule:** A5 with the Huber loss, without the slow partner. Sash is
+asked first.
