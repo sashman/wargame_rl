@@ -3488,3 +3488,38 @@ in rate (Fisher p = 1.0).
 
 **Expectation check.** JS2h: KEPT 3/3 right, HOLDS 1/3 guessed, 0/3 seen.
 JS2ph: both right.
+
+<a id="amendment-39"></a>
+## Amendment 39 — written 2027-01-01 17:09, before launch: JS2 and JS2h trained twice as long, pre-registered; on Sash's "yes" to that proposal
+
+**1. Why.** JS2 did not collapse in 122,880 rounds, so JS2h could not show it
+prevents one. JS2's critic was still falling (0.43 / 0.33 / 0.19 over the last
+eighth) and JS2h's had flattened (0.48 / 0.58 / 0.46). More rounds separate them.
+
+**2. The arms** ([#460](https://github.com/sashman/wargame_rl/issues/460)). JS2
+and JS2h, seeds 1, 2, 3, each resumed in place from `pm-00122880.pt` to
+**245,760** rounds: same weights, optimiser and settings, the rollout games
+restarted. JS2's second half runs on newer code than its first; with the switch
+off the update is identical (amendment 37). No slow partner: amendment 38 found
+no gain from it in play. This goes past the ladder's 122,880 cap on purpose: it
+tests whether what was learned is kept, not whether the rung is passed.
+
+**3. Criteria**, n=100, seeds 700000+, greedy. Checkpoints 138,240 to 245,760
+every 15,360, eight in all, each as trained and plan-only.
+- **KEPT**, per seed: plan-only at EACH of the eight less than 0.20 below
+  plan-only at that seed's first-half peak (JS2 and JS2h, already scored).
+- **Does the Huber loss prevent the late collapse?** YES if JS2h is KEPT 3/3
+  and JS2 on at most 1/3; NO if any JS2h seed is not KEPT; NOT NEEDED YET if
+  both are KEPT 3/3; INCONCLUSIVE otherwise (JS2h 3/3, JS2 2/3).
+- Beside it: success as trained at the same eight, planning explained variance
+  by eighth of the whole run, and in-run evaluations below 4.5 objectives.
+- **Is the critic's pull the cause?** JS2 now logs the three parts' gradient
+  norms with no bound. If, in a JS2 run that is not KEPT, the planning critic's
+  norm becomes the largest of the three before plan-only falls, the pull is
+  supported as the cause; if it stays the smallest, it is not the cause.
+- **Next:** JS2h KEPT 3/3 → A5 with the Huber loss. Otherwise the planner's own
+  policy step is looked at next; Sash is asked first either way.
+
+⚠ Three seeds: even 3/3 against 0/3 is Fisher p = 0.10.
+
+**Expectation (a guess).** JS2 loses 2/3; JS2h is KEPT on 2/3, so NO.
